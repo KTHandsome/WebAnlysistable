@@ -1,7 +1,9 @@
+# stage36b1-timefix
 import os
 from datetime import timedelta
+from services.membrane_samples_service import timestamp  # reuse verified sample date/time parsing
 
-SQL = """SELECT A.SID, S.KEEPID, A.EXAMNO, A.ANAMAN, S.KEEPDATE
+SQL = """SELECT A.SID, S.KEEPID, A.EXAMNO, A.ANAMAN, S.KEEPDATE, A.NOTE2, S.SAMPEDATE, S.SAMPETIME, S.SAMPSDATE, S.SAMPSTIME
 FROM ANALYSIS A
 JOIN SAMPLE S ON S.SID = A.SID
 JOIN EMPLOY Y ON Y.EMPID = A.ANAMAN
@@ -60,7 +62,12 @@ def load_page(item, form, user, args, logger):
             with closing(conn.cursor()) as cursor:
                 rows = query_samples(cursor, item["EXAMNO"], employee_id, start, end)
         page["rows"] = [dict(sid=r[0], number=r[1], employee=r[3],
-                             received=r[4].strftime("%Y-%m-%d") if r[4] else "—")
+                             received=r[4].strftime("%Y-%m-%d") if r[4] else "—",
+                              lims_note2=str(r[5] or "").strip(),
+                              # LIMS sample's primary sampling time, fallback to alternate fields.
+                              sampled_at=timestamp(r[8], r[9]) if r[7] is None else timestamp(r[6], r[7]),
+                              sample_time=(timestamp(r[8], r[9]) if r[7] is None else timestamp(r[6], r[7])).split('T')[-1]
+                                  if (timestamp(r[8], r[9]) if r[7] is None else timestamp(r[6], r[7])) else '')
                         for r in rows]
     except (pyodbc.Error, ValueError, RuntimeError):
         logger.warning("E215 LIMS sample lookup failed")

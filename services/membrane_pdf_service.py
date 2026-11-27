@@ -38,9 +38,9 @@ def build_membrane_pdf(batches, report, method, method_name, analyst='', preview
     para=lambda value:Paragraph(escape(str(value if value is not None else '-')).replace('\n','<br/>'),style)
     width,height=A4;left=24;usable=width-48
     sample_dates=any('sampled_at' in r for b in batches for r in b['rows'] if not r.get('blank'))
-    widths=[85,63,63,32,29,26,31,31,26,65,40,56] if sample_dates else [88,37,37,42,36,42,42,37,67,54,65]
+    widths=[72,54,54,25,23,28,28,24,53,35,45,106] if sample_dates else [72,35,25,23,28,28,24,53,35,45,179]
     widths[-1]+=usable-sum(widths)
-    headings=['樣品編號','採樣\n時間','檢驗\n時間','稀釋\n倍數','體積\n(mL)','X\n培養皿','Y\n培養皿','選用\n倍數','報告值\nCFU/100 mL','DUP差異','符合性']
+    headings=['樣品編號','採樣\n時間','稀釋\n倍數','體積\n(mL)','X\n培養皿','Y\n培養皿','選用\n倍數','報告值\nCFU/100 mL','DUP差異','符合性','備註說明']
     if sample_dates:headings=['樣品編號','採樣日期\n時間','收檢日期\n時間']+headings[2:]
     def meta_grid(batch):
         per_sample=any('sampled_at' in r for r in batch['rows'] if not r.get('blank'))
@@ -55,7 +55,7 @@ def build_membrane_pdf(batches, report, method, method_name, analyst='', preview
             fields=[x for x in fields if x[1] not in {'sampling_date','received_at'}]
         meta=[]
         for left_value,(label,key,has_time) in zip(left_values,fields):
-            value=roc(batch[key],has_time)
+            value=roc(batch.get(key,''),has_time)
             day,_,clock=value.partition(' ') if has_time else (value,'','')
             meta.append([Paragraph(escape(left_value),meta_style),Paragraph(escape(label),meta_style),
                          Paragraph(escape(day.replace('.','/')),meta_style),
@@ -74,21 +74,26 @@ def build_membrane_pdf(batches, report, method, method_name, analyst='', preview
         for row in batch['rows']:
             r=row['result'];dup=r['dup'];lines=row['lines']
             if not lines:raise ValueError('正式紀錄缺少原始數據。')
-            compliance='不適用' if dup.get('applicable') is False else ('通過（免管制）' if dup.get('exempt') else ('通過' if dup.get('passed') else '不符合'))
+            # stage36a2: an unknown status must not be printed as a failure or PASS.
+            compliance=('不適用' if dup.get('applicable') is False else
+                        '未設定管制界限' if dup.get('passed') is None else
+                        '通過（免管制）' if dup.get('exempt') else
+                        '通過' if dup.get('passed') else '不符合')
             if sample_dates:compliance=compliance.replace('（免管制）','\n免管制')
+            note='\n'.join(v for v in [row.get('holding_warning',''),row.get('remark','')] if v) or '-'
             raw=[]
             for line in lines:
                 selected=r.get('factor') is not None and int(line['factor'])==r['factor']
                 if sample_dates:
                     def shown(value):return roc(value,True).replace('.','/').replace(' ','\n') if value else '-'
-                    raw.append([row['number'],shown(row.get('sampled_at')),shown(row.get('received_at')),row.get('inspection') or '-',line['factor'],100 if method=='E230' else 10,line['x'],line['y'],'是' if selected else '-',r['report'],dup['display'],compliance])
+                    raw.append([row['number'],shown(row.get('sampled_at')),shown(row.get('received_at')),line['factor'],100 if method=='E230' else 10,line['x'],line['y'],'是' if selected else '-',r['report'],dup['display'],compliance,note])
                 else:
-                    raw.append([row['number'],row.get('time') or '-',row.get('inspection') or '-',line['factor'],100 if method=='E230' else 10,line['x'],line['y'],'是' if selected else '-',r['report'],dup['display'],compliance])
+                    raw.append([row['number'],row.get('time') or '-',line['factor'],100 if method=='E230' else 10,line['x'],line['y'],'是' if selected else '-',r['report'],dup['display'],compliance,note])
             while raw:
                 n=min(len(raw),22-len(current))
                 if n==0:
                     pages.append((batch_no,batch,current,spans,heights));current=[];spans=[];heights=[];continue
-                merged=(0,1,2,3,9,10,11) if sample_dates else (0,1,2,8,9,10)
+                merged=(0,1,2,8,9,10,11) if sample_dates else (0,1,7,8,9,10)
                 # Reduce the chunk until wrapped identifiers/results fit above the footer.
                 while n:
                     block=[[para(v) for v in values] for values in raw[:n]]
@@ -129,7 +134,7 @@ def build_membrane_pdf(batches, report, method, method_name, analyst='', preview
         _,th=table.wrap(usable,height)
         if top-th<100:raise ValueError('表頭或樣品資料過長，超過頁面可列印範圍。')
         table.drawOn(pdf,left,top-th)
-        fit('DUP 管制上限：'+str(report.get('_DC_UCL','-'))+'；兩皿均小於20免管制；TNTC不適用。',left,78,size=9)
+        fit('DUP 管制上限：'+str(report.get('_DC_UCL') or '未設定管制界限')+'；兩皿均小於20免管制；TNTC不適用。',left,78,size=9)
         fit('審核：',left,52,size=10)
         fit('驗算：',left+usable/3,52,size=10)
         fit('檢驗員：',left+usable*2/3,52,size=10)

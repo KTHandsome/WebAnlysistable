@@ -118,18 +118,20 @@
   <p>培養基：{{ batch.medium }}　培養溫度：{{ batch.temperature }} °C</p>
   <p>檢驗分析日期：{{ batch.inspection_date }}　培養起迄：{{ batch.start|replace('T',' ') }} ～ {{ batch.end|replace('T',' ') }}</p>
   <div style="overflow-x:auto"><table class="eacs-table" style="font-size:12px;width:100%;min-width:1000px">
-    <thead><tr><th>樣品編號</th><th>採樣日期時間</th><th>收檢日期時間</th><th>檢驗時間</th><th>稀釋倍數</th><th>體積(mL)</th><th>X培養皿</th><th>Y培養皿</th><th>選用結果</th><th>報告值(CFU/100 mL)</th><th>DUP差異</th><th>符合性</th></tr></thead>
+    <thead><tr><th>樣品編號</th><th>採樣日期時間</th><th>收檢日期時間</th><th>稀釋倍數</th><th>體積(mL)</th><th>X培養皿</th><th>Y培養皿</th><th>選用結果</th><th>報告值(CFU/100 mL)</th><th>DUP差異</th><th>符合性</th><th>備註說明</th></tr></thead>
     <tbody>
     {% for row in batch.rows %}
       {% set r = row.result %}
       {% for line in row.lines %}
       <tr>
-        {% if loop.first %}<td rowspan="{{ row.lines|length }}">{{ row.number }}</td><td rowspan="{{ row.lines|length }}">{{ row.sampled_at|default((batch.sampling_date ~ 'T' ~ row.time) if row.time else '—')|replace('T',' ') }}</td><td rowspan="{{ row.lines|length }}">{{ (row.received_at|default(batch.received_at))|replace('T',' ') if not row.blank else '—' }}</td><td rowspan="{{ row.lines|length }}">{{ row.inspection or '—' }}</td>{% endif %}
+        {% if loop.first %}<td rowspan="{{ row.lines|length }}">{{ row.number }}</td><td rowspan="{{ row.lines|length }}">{{ row.sampled_at|default((batch.sampling_date ~ 'T' ~ row.time) if row.time else '—')|replace('T',' ') }}</td><td rowspan="{{ row.lines|length }}">{{ (row.received_at|default(batch.received_at))|replace('T',' ') if not row.blank else '—' }}</td>{% endif %}
         <td>{{ line.factor }}</td><td>{{ 100 if record.method_code == 'E230' else 10 }}</td><td>{{ line.x }}</td><td>{{ line.y }}</td>
         {% if loop.first %}
         <td rowspan="{{ row.lines|length }}">{% if r.factor is not none %}{{ r.factor }} 倍；{% endif %}{{ r.reason }}</td>
         <td rowspan="{{ row.lines|length }}">{{ r.report }}</td><td rowspan="{{ row.lines|length }}">{{ r.dup.display }}</td>
-        <td rowspan="{{ row.lines|length }}" style="color:{{ '#15803d' if r.dup.passed else ('#64748b' if r.dup.applicable is defined and not r.dup.applicable else '#b91c1c') }}">{{ '不適用' if r.dup.applicable is defined and not r.dup.applicable else ('通過（免管制）' if r.dup.exempt else ('通過' if r.dup.passed else '不符合')) }}</td>
+        <td rowspan="{{ row.lines|length }}" style="color:{{ '#64748b' if r.dup.passed is none or (r.dup.applicable is defined and not r.dup.applicable) else ('#15803d' if r.dup.passed else '#b91c1c') }}">{{ '不適用' if r.dup.applicable is defined and not r.dup.applicable else ('未設定管制界限' if r.dup.passed is none else ('通過（免管制）' if r.dup.exempt else ('通過' if r.dup.passed else '不符合'))) }}</td> <!-- stage36a2 -->
+        <td rowspan="{{ row.lines|length }}" style="white-space:pre-wrap;overflow-wrap:anywhere;max-width:220px">{% if row.holding_warning|default('') %}{{ row.holding_warning }}
+{% endif %}{{ row.remark|default('') or '—' }}</td>
         {% endif %}
       </tr>
       {% endfor %}

@@ -5,26 +5,262 @@
 {% endblock %}
 
 {% block content %}
+{# stage36b3-compact-grid-v1 #}
+<style>
+#basic-info-form .eacs-form-grid,
+#basic-info-method-card .eacs-info-grid,
+#basic-info-control-card .eacs-info-grid {
+  display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  gap:12px 16px;
+}
+#basic-info-form .eacs-form-grid > *,
+#basic-info-method-card .eacs-info-grid > *,
+#basic-info-control-card .eacs-info-grid > * {min-width:0}
+#basic-info-method-card .eacs-info-item,
+#basic-info-control-card .eacs-info-item {overflow-wrap:anywhere}
+@media(max-width:1100px) {
+ #basic-info-form .eacs-form-grid,
+ #basic-info-method-card .eacs-info-grid,
+ #basic-info-control-card .eacs-info-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:620px) {
+ #basic-info-form .eacs-form-grid,
+ #basic-info-method-card .eacs-info-grid,
+ #basic-info-control-card .eacs-info-grid {grid-template-columns:minmax(0,1fr)}
+}
 
-<div class="page-header">
+/* Stage36B3 UI2: scoped to basic information screen only */
+#basic-info-primary-card .phyon-basic-heading {
+  display:flex; align-items:center; justify-content:space-between;
+  flex-wrap:wrap; gap:10px 16px; margin-bottom:18px;
+}
+#basic-info-primary-card .phyon-basic-heading .eacs-card-title { margin:0; }
+#basic-info-primary-card .phyon-basic-heading > div {
+  display:flex; flex-wrap:wrap; gap:8px; align-items:center;
+}
+#basic-info-primary-card .phyon-basic-heading .eacs-button { white-space:nowrap; }
+#basic-info-control-card .phyon-control-grid,
+#basic-info-control-card .phyon-qaqc-grid {
+  grid-template-columns:repeat(5,minmax(0,1fr));
+  gap:10px;
+}
+#basic-info-control-card .phyon-qaqc-grid .eacs-info-item {
+  border:1px solid transparent; border-radius:6px; padding:8px 10px;
+}
+#basic-info-control-card .phyon-qaqc-grid .phyon-warn {
+  background:#fff4e7; border-color:#efd0a3;
+}
+#basic-info-control-card .phyon-qaqc-grid .phyon-limit {
+  background:#fff0f0; border-color:#ebc1c1;
+}
+#basic-info-control-card .phyon-qaqc-grid .phyon-warn .eacs-info-label {color:#955b16;}
+#basic-info-control-card .phyon-qaqc-grid .phyon-limit .eacs-info-label {color:#a1383d;}
+@media(max-width:1250px) {
+ #basic-info-control-card .phyon-control-grid,
+ #basic-info-control-card .phyon-qaqc-grid {grid-template-columns:repeat(3,minmax(0,1fr));}
+}
+@media(max-width:760px) {
+ #basic-info-control-card .phyon-control-grid,
+ #basic-info-control-card .phyon-qaqc-grid {grid-template-columns:repeat(2,minmax(0,1fr));}
+}
+@media(max-width:520px) {
+ #basic-info-control-card .phyon-control-grid,
+ #basic-info-control-card .phyon-qaqc-grid {grid-template-columns:minmax(0,1fr);}
+}
 
-    <h1 class="page-title">
-        分析基本資料
-    </h1>
 
-    <div class="page-subtitle">
-        設定分析年度、檢測類別、方法、儀器與分析日期，
-        並載入對應的年度管制資料。
+/* Stage36B3 compact: one-screen oriented, responsive, UI only */
+#basic-info-primary-card, #basic-info-method-card, #basic-info-control-card {
+    padding:14px 20px !important;
+    margin-bottom:10px !important;
+}
+#basic-info-primary-card .phyon-basic-heading {
+    margin-bottom:10px;
+    gap:8px 12px;
+}
+#basic-info-primary-card .phyon-heading-label {
+    display:flex; align-items:baseline; flex-wrap:wrap; gap:5px 14px;
+    min-width:0; flex:1 1 460px;
+}
+#basic-info-primary-card .phyon-basic-description {
+    font-size:12px; font-weight:400; color:#6b7280; line-height:1.45;
+}
+#basic-info-primary-card .phyon-basic-heading > div:not(.phyon-heading-label) {gap:6px;}
+#basic-info-primary-card .phyon-basic-heading .eacs-button {padding:7px 12px; font-size:13px;}
+#basic-info-form .eacs-form-grid {
+    grid-template-columns:repeat(5,minmax(0,1fr));
+    column-gap:14px; row-gap:8px;
+}
+#basic-info-form .eacs-form-field {margin-bottom:0 !important;}
+#basic-info-form .eacs-form-label {display:block; margin-bottom:3px; font-size:13px;}
+#basic-info-form .eacs-form-control {min-height:36px; padding:6px 10px;}
+#basic-info-method-card > .eacs-card-title,
+#basic-info-control-card > .eacs-card-title {margin-bottom:10px;}
+#basic-info-method-card .eacs-info-grid {row-gap:6px; column-gap:12px;}
+#basic-info-method-card .eacs-info-item,
+#basic-info-control-card .phyon-control-grid .eacs-info-item {min-height:0;}
+#basic-info-method-card .eacs-info-label,
+#basic-info-control-card .eacs-info-label {font-size:12px; margin-bottom:3px;}
+#basic-info-method-card .eacs-info-value,
+#basic-info-control-card .phyon-control-grid .eacs-info-value {min-height:30px; padding:5px 8px;}
+#basic-info-method-card #manual-entry-actions,
+#basic-info-method-card #import-entry-actions {margin-top:10px !important;}
+#basic-info-method-card #manual-entry-actions .eacs-button,
+#basic-info-method-card #import-entry-actions .eacs-button {padding:7px 14px;}
+#basic-info-control-card .phyon-control-grid {
+    grid-template-columns:repeat(5,minmax(0,1fr)); gap:8px 12px;
+}
+#basic-info-control-card .phyon-control-divider {margin:12px 0 !important;}
+#basic-info-control-card .phyon-qaqc-heading {margin-bottom:8px !important; font-size:15px !important;}
+#basic-info-control-card .phyon-qaqc-grid {
+    grid-template-columns:repeat(5,minmax(0,1fr)); gap:7px;
+}
+#basic-info-control-card .phyon-qaqc-grid .eacs-info-item {
+    padding:6px 9px; min-height:0;
+}
+#basic-info-control-card .phyon-qaqc-grid .eacs-info-value {
+    min-height:26px; padding:3px 5px; font-size:14px;
+}
+@media(max-width:1350px) {
+  #basic-info-form .eacs-form-grid {grid-template-columns:repeat(4,minmax(0,1fr));}
+}
+@media(max-width:1100px) {
+  #basic-info-form .eacs-form-grid {grid-template-columns:repeat(2,minmax(0,1fr));}
+  #basic-info-primary-card .phyon-heading-label {flex-basis:100%;}
+}
+@media(max-width:760px) {
+  #basic-info-control-card .phyon-control-grid,
+  #basic-info-control-card .phyon-qaqc-grid {grid-template-columns:repeat(2,minmax(0,1fr));}
+}
+@media(max-width:520px) {
+  #basic-info-form .eacs-form-grid,
+  #basic-info-control-card .phyon-control-grid,
+  #basic-info-control-card .phyon-qaqc-grid {grid-template-columns:minmax(0,1fr);}
+}
+
+
+/* stage36b3-space-tune-v1: scoped horizontal expansion and QC readability */
+@media (min-width: 900px) {
+  #basic-info-primary-card,
+  #basic-info-method-card,
+  #basic-info-control-card {
+    margin-left: -28px !important;
+    margin-right: -28px !important;
+  }
+}
+@media (min-width: 900px) and (max-width: 1100px) {
+  #basic-info-primary-card,
+  #basic-info-method-card,
+  #basic-info-control-card {
+    margin-left: -12px !important;
+    margin-right: -12px !important;
+  }
+}
+#basic-info-control-card .phyon-qaqc-grid .eacs-info-label {
+  font-size: 13px !important;
+  line-height: 1.4;
+  font-weight: 600;
+}
+#basic-info-control-card .phyon-qaqc-grid .eacs-info-value {
+  font-size: 15px !important;
+  line-height: 1.35;
+}
+#basic-info-control-card .phyon-qaqc-grid .eacs-info-item {
+  padding: 8px 10px;
+}
+
+
+
+/* stage36b3-flow-layout-v1 */
+#basic-info-primary-card .phyon-heading-actions {
+  display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px;
+}
+#basic-info-form .phyon-flow-panels {
+  display:grid;
+  grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);
+  gap:14px;
+  align-items:stretch;
+}
+#basic-info-form .phyon-flow-panel {
+  border:1px solid var(--eacs-border);
+  border-radius:12px;
+  padding:12px 14px;
+  background:#fff;
+  display:flex;
+  flex-direction:column;
+  justify-content:flex-start;
+}
+#basic-info-form .phyon-flow-panel-main,
+#basic-info-form .phyon-flow-panel-side {
+  min-height:174px;
+}
+#basic-info-form .phyon-panel-grid {
+  display:grid;
+  gap:10px 14px;
+}
+#basic-info-form .phyon-panel-grid-three {
+  grid-template-columns:repeat(3,minmax(0,1fr));
+}
+/* Stage36B3 instrument width: give the model name more horizontal space */
+#basic-info-form .phyon-flow-panel-side .phyon-panel-grid-three {
+  grid-template-columns:minmax(0,0.75fr) minmax(0,1.85fr) minmax(0,0.9fr);
+}
+#basic-info-form .phyon-flow-panel-side #instrument_id {
+  width:100%;
+  min-width:0;
+  font-size:13px;
+}
+
+#basic-info-form .phyon-panel-actions {
+  display:flex;
+  justify-content:flex-start;
+  align-items:center;
+  min-height:40px;
+  margin-bottom:10px;
+}
+#basic-info-form .phyon-panel-actions .eacs-button {
+  padding:8px 16px;
+  font-size:13px;
+}
+@media (max-width: 1200px) {
+  #basic-info-form .phyon-flow-panels {grid-template-columns:minmax(0,1fr);}
+  #basic-info-form .phyon-flow-panel-main,
+  #basic-info-form .phyon-flow-panel-side {min-height:auto;}
+}
+@media (max-width: 760px) {
+  #basic-info-form .phyon-panel-grid-three,
+  #basic-info-form .phyon-flow-panel-side .phyon-panel-grid-three {
+    grid-template-columns:minmax(0,1fr);
+  }
+}
+
+</style>
+<div class="eacs-card" id="basic-info-primary-card">
+
+    <div class="phyon-basic-heading">
+    <div class="phyon-heading-label">
+      <h2 class="eacs-card-title">基本資料</h2>
+      <span class="phyon-basic-description">設定分析年度、檢測類別、方法、儀器與分析日期，並載入對應的年度管制資料。</span>
     </div>
+    <div class="phyon-heading-actions">
+
+    <!-- stage36b3-clear-basic-v1 -->
+    <button type="button" id="clear-basic-info-button"
+            class="eacs-button eacs-button-secondary"
+            onclick="clearBasicInfoForm()">清除基本資料</button>
+
+    <button
+        type="button"
+        id="query-analysis-record-button"
+        class="eacs-button eacs-button-secondary"
+        onclick="queryAnalysisRecords()"
+    >
+        查詢分析紀錄
+    </button>
 
 </div>
-
-
-<div class="eacs-card">
-
-    <h2 class="eacs-card-title">
-    基本資料
-    </h2>
+</div>
 
 <form
     method="post"
@@ -38,336 +274,94 @@
         value=""
     >
 
-    <div class="eacs-form-grid">
+    <div class="phyon-flow-panels">
 
+        <div class="phyon-flow-panel phyon-flow-panel-main">
+            <div class="phyon-panel-grid phyon-panel-grid-three">
 
-            <!-- 管制年度 -->
-            <div class="eacs-form-field">
+                <div class="eacs-form-field">
+                    <label for="category" class="eacs-form-label">檢測類別</label>
+                    <select id="category" name="category" class="eacs-form-control">
+                        <option value="A" {% if form_data.category=="A" %}selected{% endif %}>固定源空氣樣品</option>
+                        <option value="B" {% if form_data.category=="B" %}selected{% endif %}>生物植體</option>
+                        <option value="C" {% if form_data.category=="C" %}selected{% endif %}>溫泉水樣品</option>
+                        <option value="D" {% if form_data.category=="D" %}selected{% endif %}>飲用水樣品</option>
+                        <option value="E" {% if form_data.category=="E" %}selected{% endif %}>環衛用藥</option>
+                        <option value="G" {% if form_data.category=="G" %}selected{% endif %}>地下水樣品</option>
+                        <option value="H" {% if form_data.category=="H" %}selected{% endif %}>毒性及關注化學物質</option>
+                        <option value="I" {% if form_data.category=="I" %}selected{% endif %}>工業分析</option>
+                        <option value="K" {% if form_data.category=="K" %}selected{% endif %}>交通樣品</option>
+                        <option value="M" {% if form_data.category=="M" %}selected{% endif %}>底泥樣品</option>
+                        <option value="N" {% if form_data.category=="N" %}selected{% endif %}>噪音振動</option>
+                        <option value="O" {% if form_data.category=="O" %}selected{% endif %}>環衛採樣</option>
+                        <option value="P" {% if form_data.category=="P" %}selected{% endif %}>空氣樣品</option>
+                        <option value="R" {% if form_data.category=="R" %}selected{% endif %}>廢棄物樣品</option>
+                        <option value="S" {% if form_data.category=="S" %}selected{% endif %}>土壤樣品</option>
+                        <option value="T" {% if form_data.category=="T" %}selected{% endif %}>績效查核樣品</option>
+                        <option value="W" {% if form_data.category=="W" %}selected{% endif %}>水質樣品</option>
+                    </select>
+                </div>
 
-                <label
-                    for="ctrl_year"
-                    class="eacs-form-label"
-                >
-                    管制年度
-                </label>
+                <div class="eacs-form-field">
+                    <label for="exam_name" class="eacs-form-label">測項名稱</label>
+                    <input type="text" id="exam_name" name="exam_name" class="eacs-form-control" placeholder="例如：砷" value="{{ form_data.exam_name }}">
+                </div>
 
-                <select
-                    id="ctrl_year"
-                    name="ctrl_year"
-                    class="eacs-form-control"
-                >
-                    <option
-                        value="2026"
-                        {% if form_data.ctrl_year == "2026" %}
-                        selected
-                        {% endif %}
-                    >
-                        2026
-                    </option>
-                </select>
+                <div class="eacs-form-field">
+                    <label for="method_code" class="eacs-form-label">分析方法</label>
+                    <input type="text" id="method_code" name="method_code" class="eacs-form-control" placeholder="例如：W434" value="{{ form_data.method_code }}">
+                </div>
 
-            </div>
+                <div class="eacs-form-field">
+                    <label for="form_date" class="eacs-form-label">填表日期</label>
+                    <input type="date" id="form_date" name="form_date" class="eacs-form-control" value="{{ form_data.form_date }}">
+                </div>
 
+                <div class="eacs-form-field">
+                    <label for="analysis_start_date" class="eacs-form-label">分析日期起</label>
+                    <input type="date" id="analysis_start_date" name="analysis_start_date" class="eacs-form-control" value="{{ form_data.analysis_start_date }}">
+                </div>
 
-            <!-- 檢測類別 -->
-            <div class="eacs-form-field">
-
-                <label
-                    for="category"
-                    class="eacs-form-label"
-                >
-                    檢測類別
-                </label>
-
-                <select
-                    id="category"
-                    name="category"
-                    class="eacs-form-control"
-                >
-
-                    <option value="A" {% if form_data.category=="A" %}selected{% endif %}>
-                        固定源空氣樣品
-                    </option>
-
-                    <option value="B" {% if form_data.category=="B" %}selected{% endif %}>
-                        生物植體
-                    </option>
-
-                    <option value="C" {% if form_data.category=="C" %}selected{% endif %}>
-                        溫泉水樣品
-                    </option>
-
-                    <option value="D" {% if form_data.category=="D" %}selected{% endif %}>
-                        飲用水樣品
-                    </option>
-
-                    <option value="E" {% if form_data.category=="E" %}selected{% endif %}>
-                        環衛用藥
-                    </option>
-
-                    <option value="G" {% if form_data.category=="G" %}selected{% endif %}>
-                        地下水樣品
-                    </option>
-
-                    <option value="H" {% if form_data.category=="H" %}selected{% endif %}>
-                        毒性及關注化學物質
-                    </option>
-
-                    <option value="I" {% if form_data.category=="I" %}selected{% endif %}>
-                        工業分析
-                    </option>
-
-                    <option value="K" {% if form_data.category=="K" %}selected{% endif %}>
-                        交通樣品
-                    </option>
-
-                    <option value="M" {% if form_data.category=="M" %}selected{% endif %}>
-                        底泥樣品
-                    </option>
-
-                    <option value="N" {% if form_data.category=="N" %}selected{% endif %}>
-                        噪音振動
-                    </option>
-
-                    <option value="O" {% if form_data.category=="O" %}selected{% endif %}>
-                        環衛採樣
-                    </option>
-
-                    <option value="P" {% if form_data.category=="P" %}selected{% endif %}>
-                        空氣樣品
-                    </option>
-
-                    <option value="R" {% if form_data.category=="R" %}selected{% endif %}>
-                        廢棄物樣品
-                    </option>
-
-                    <option value="S" {% if form_data.category=="S" %}selected{% endif %}>
-                        土壤樣品
-                    </option>
-
-                    <option value="T" {% if form_data.category=="T" %}selected{% endif %}>
-                        績效查核樣品
-                    </option>
-
-                    <option value="W" {% if form_data.category=="W" %}selected{% endif %}>
-                        水質樣品
-                    </option>
-
-                </select>
+                <div class="eacs-form-field">
+                    <label for="analysis_end_date" class="eacs-form-label">分析日期迄</label>
+                    <input type="date" id="analysis_end_date" name="analysis_end_date" class="eacs-form-control" value="{{ form_data.analysis_end_date }}">
+                </div>
 
             </div>
-
-
-            <!-- 測項名稱 -->
-            <div class="eacs-form-field">
-
-                <label
-                    for="exam_name"
-                    class="eacs-form-label"
-                >
-                    測項名稱
-                </label>
-
-                <input
-                    type="text"
-                    id="exam_name"
-                    name="exam_name"
-                    class="eacs-form-control"
-                    placeholder="例如：砷"
-                    value="{{ form_data.exam_name }}"
-                >
-
-            </div>
-
-
-            <!-- 分析方法 -->
-            <div class="eacs-form-field">
-
-                <label
-                    for="method_code"
-                    class="eacs-form-label"
-                >
-                    分析方法
-                </label>
-
-                <input
-                    type="text"
-                    id="method_code"
-                    name="method_code"
-                    class="eacs-form-control"
-                    placeholder="例如：W434"
-                    value="{{ form_data.method_code }}"
-                >
-
-            </div>
-
-            <div
-    style="
-        grid-column: 1 / -1;
-        display: flex;
-        justify-content: flex-start;
-        gap: 10px;
-        margin-top: -2px;
-        margin-bottom: 2px;
-    "
->
-
-    <button
-        type="submit"
-        form="basic-info-form"
-        id="query-control-button"
-        class="eacs-button eacs-button-primary"
-        disabled
-    >
-        查詢管制資料
-    </button>
-
-    <button
-        type="button"
-        id="query-analysis-record-button"
-        class="eacs-button eacs-button-secondary"
-        onclick="queryAnalysisRecords()"
-    >
-        查詢分析紀錄
-    </button>
-
-</div>
-
-
-            <!-- 儀器 -->
-            <div class="eacs-form-field">
-
-                <label
-                    for="instrument_id"
-                    class="eacs-form-label"
-                >
-                    儀器
-                </label>
-
-                <select
-    id="instrument_id"
-    name="instrument_id"
-    class="eacs-form-control"
-    onchange="this.form.submit()"
-    {% if not instrument_options %}
-    disabled
-    {% endif %}
-                >
-
-                    <option value="">
-
-    {% if instrument_options %}
-        請選擇儀器
-    {% else %}
-        請先查詢管制資料
-    {% endif %}
-                    </option>
-
-                    {% for instrument in instrument_options %}
-
-                    <option
-                        value="{{ instrument.LABPARTID }}"
-                        {% if form_data.instrument_id == instrument.LABPARTID %}
-                        selected
-                        {% endif %}
-                    >
-                        {{ instrument.MODAL }}
-                    </option>
-
-                    {% endfor %}
-
-                </select>
-
-            </div>
-
-
-            <!-- 填表日期 -->
-            <div class="eacs-form-field">
-
-                <label
-                    for="form_date"
-                    class="eacs-form-label"
-                >
-                    填表日期
-                </label>
-
-                <input
-                    type="date"
-                    id="form_date"
-                    name="form_date"
-                    class="eacs-form-control"
-                    value="{{ form_data.form_date }}"
-                >
-
-            </div>
-
-
-            <!-- 分析日期起 -->
-            <div class="eacs-form-field">
-
-                <label
-                    for="analysis_start_date"
-                    class="eacs-form-label"
-                >
-                    分析日期起
-                </label>
-
-                <input
-                    type="date"
-                    id="analysis_start_date"
-                    name="analysis_start_date"
-                    class="eacs-form-control"
-                    value="{{ form_data.analysis_start_date }}"
-                >
-
-            </div>
-
-
-            <!-- 分析日期迄 -->
-            <div class="eacs-form-field">
-
-                <label
-                    for="analysis_end_date"
-                    class="eacs-form-label"
-                >
-                    分析日期迄
-                </label>
-
-                <input
-                    type="date"
-                    id="analysis_end_date"
-                    name="analysis_end_date"
-                    class="eacs-form-control"
-                    value="{{ form_data.analysis_end_date }}"
-                >
-
-            </div>
-
-
-            <!-- 波長 -->
-            <div class="eacs-form-field">
-
-                <label
-                    for="wavelength"
-                    class="eacs-form-label"
-                >
-                    波長
-                </label>
-
-                <input
-                    type="number"
-                    id="wavelength"
-                    name="wavelength"
-                    class="eacs-form-control"
-                    step="0.01"
-                    placeholder="可留空"
-                    value="{{ form_data.wavelength }}"
-                >
-
-            </div>
-
-
         </div>
+
+        <div class="phyon-flow-panel phyon-flow-panel-side">
+            <div class="phyon-panel-actions">
+                <button type="submit" form="basic-info-form" id="query-control-button" class="eacs-button eacs-button-primary" disabled>查詢管制資料</button>
+            </div>
+            <div class="phyon-panel-grid phyon-panel-grid-three">
+
+                <div class="eacs-form-field">
+                    <label for="ctrl_year" class="eacs-form-label">管制年度</label>
+                    <select id="ctrl_year" name="ctrl_year" class="eacs-form-control">
+                        <option value="2026" {% if form_data.ctrl_year == "2026" %}selected{% endif %}>2026</option>
+                    </select>
+                </div>
+
+                <div class="eacs-form-field">
+                    <label for="instrument_id" class="eacs-form-label">儀器</label>
+                    <select id="instrument_id" name="instrument_id" class="eacs-form-control" onchange="this.form.submit()" {% if not instrument_options %}disabled{% endif %}>
+                        <option value="">{% if instrument_options %}請選擇儀器{% else %}請先查詢管制資料{% endif %}</option>
+                        {% for instrument in instrument_options %}
+                        <option value="{{ instrument.LABPARTID }}" {% if form_data.instrument_id == instrument.LABPARTID %}selected{% endif %}>{{ instrument.MODAL }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="eacs-form-field">
+                    <label for="wavelength" class="eacs-form-label">波長</label>
+                    <input type="number" id="wavelength" name="wavelength" class="eacs-form-control" step="0.01" placeholder="可留空" value="{{ form_data.wavelength }}">
+                </div>
+
+            </div>
+        </div>
+
+    </div>
 
         {% include "methods/e215_basic_controls.html" %}
         {% include "methods/membrane_basic_controls.html" %}
@@ -375,7 +369,7 @@
 
 </div>
 
-<div class="eacs-card">
+<div class="eacs-card" id="basic-info-method-card">
 
     <h2 class="eacs-card-title">
         分析方法設定
@@ -599,7 +593,7 @@
 </div>
 
 
-<div class="eacs-card">
+<div class="eacs-card" id="basic-info-control-card">
 
     <h2 class="eacs-card-title">
         年度管制資料
@@ -623,9 +617,7 @@
 
 
     <!-- 基本管制資料 -->
-    <div class="eacs-info-grid">
-
-
+    <div class="eacs-info-grid phyon-control-grid">
 <div class="eacs-info-item">
 
     <div class="eacs-info-label">
@@ -681,9 +673,7 @@
     </div>
 
 </div>
-
-
-        <div class="eacs-info-item">
+<div class="eacs-info-item">
 
             <div class="eacs-info-label">
                 正式方法
@@ -694,9 +684,7 @@
             </div>
 
         </div>
-
-
-        <div class="eacs-info-item">
+<div class="eacs-info-item">
 
             <div class="eacs-info-label">
                 單位
@@ -707,9 +695,7 @@
             </div>
 
         </div>
-
-
-        <div class="eacs-info-item">
+<div class="eacs-info-item">
 
             <div class="eacs-info-label">
                 MDL
@@ -720,9 +706,7 @@
             </div>
 
         </div>
-
-
-        <div class="eacs-info-item">
+<div class="eacs-info-item">
 
             <div class="eacs-info-label">
                 QDL
@@ -737,18 +721,17 @@
             </div>
 
         </div>
+</div>
 
-    </div>
 
-
-    <div style="
+    <div class="phyon-control-divider" style="
         height: 1px;
         background-color: var(--eacs-border-light);
         margin: 26px 0;
     "></div>
 
 
-    <div style="
+    <div class="phyon-qaqc-heading" style="
         font-size: 17px;
         font-weight: 700;
         margin-bottom: 16px;
@@ -758,10 +741,8 @@
     </div>
 
 
-    <div class="eacs-info-grid">
-
-
-        <div class="eacs-info-item">
+    <div class="eacs-info-grid phyon-qaqc-grid">
+<div class="eacs-info-item phyon-warn">
             <div class="eacs-info-label">
                 重複分析警告上限
             </div>
@@ -769,19 +750,7 @@
                 {{ control_data.DC_UWL if control_data else "-" }}
             </div>
         </div>
-
-
-        <div class="eacs-info-item">
-            <div class="eacs-info-label">
-                重複分析管制上限
-            </div>
-            <div class="eacs-info-value">
-                {{ control_data.DC_UCL if control_data else "-" }}
-            </div>
-        </div>
-
-
-        <div class="eacs-info-item">
+<div class="eacs-info-item phyon-warn">
             <div class="eacs-info-label">
                 查核樣品警告上限
             </div>
@@ -789,9 +758,7 @@
                 {{ control_data.QC_UWL if control_data else "-" }}
             </div>
         </div>
-
-
-        <div class="eacs-info-item">
+<div class="eacs-info-item phyon-limit">
             <div class="eacs-info-label">
                 查核樣品管制上限
             </div>
@@ -799,29 +766,7 @@
                 {{ control_data.QC_UCL if control_data else "-" }}
             </div>
         </div>
-
-
-        <div class="eacs-info-item">
-            <div class="eacs-info-label">
-                查核樣品警告下限
-            </div>
-            <div class="eacs-info-value">
-                {{ control_data.QC_LWL if control_data else "-" }}
-            </div>
-        </div>
-
-
-        <div class="eacs-info-item">
-            <div class="eacs-info-label">
-                查核樣品管制下限
-            </div>
-            <div class="eacs-info-value">
-                {{ control_data.QC_LCL if control_data else "-" }}
-            </div>
-        </div>
-
-
-        <div class="eacs-info-item">
+<div class="eacs-info-item phyon-warn">
             <div class="eacs-info-label">
                 添加分析警告上限
             </div>
@@ -829,9 +774,7 @@
                 {{ control_data.SPIKE_UWL if control_data else "-" }}
             </div>
         </div>
-
-
-        <div class="eacs-info-item">
+<div class="eacs-info-item phyon-limit">
             <div class="eacs-info-label">
                 添加分析管制上限
             </div>
@@ -839,9 +782,31 @@
                 {{ control_data.SPIKE_UCL if control_data else "-" }}
             </div>
         </div>
-
-
-        <div class="eacs-info-item">
+<div class="eacs-info-item phyon-limit">
+            <div class="eacs-info-label">
+                重複分析管制上限
+            </div>
+            <div class="eacs-info-value">
+                {{ control_data.DC_UCL if control_data else "-" }}
+            </div>
+        </div>
+<div class="eacs-info-item phyon-warn">
+            <div class="eacs-info-label">
+                查核樣品警告下限
+            </div>
+            <div class="eacs-info-value">
+                {{ control_data.QC_LWL if control_data else "-" }}
+            </div>
+        </div>
+<div class="eacs-info-item phyon-limit">
+            <div class="eacs-info-label">
+                查核樣品管制下限
+            </div>
+            <div class="eacs-info-value">
+                {{ control_data.QC_LCL if control_data else "-" }}
+            </div>
+        </div>
+<div class="eacs-info-item phyon-warn">
             <div class="eacs-info-label">
                 添加分析警告下限
             </div>
@@ -849,9 +814,7 @@
                 {{ control_data.SPIKE_LWL if control_data else "-" }}
             </div>
         </div>
-
-
-        <div class="eacs-info-item">
+<div class="eacs-info-item phyon-limit">
             <div class="eacs-info-label">
                 添加分析管制下限
             </div>
@@ -859,9 +822,7 @@
                 {{ control_data.SPIKE_LCL if control_data else "-" }}
             </div>
         </div>
-
-
-    </div>
+</div>
 
 </div>
 
@@ -997,6 +958,15 @@
             }
         }
     );
+
+function clearBasicInfoForm() {
+    if (!confirm("清除目前基本資料及已載入的管制資料？\n不會刪除任何暫存工作或正式分析紀錄。")) return;
+    const form = document.getElementById("basic-info-form");
+    const action = document.getElementById("next_action");
+    if (!form || !action) return;
+    action.value = "clear_basic";
+    form.submit();
+}
 
 function queryAnalysisRecords() {
 

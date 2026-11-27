@@ -1,4 +1,4 @@
-"""Per-sample chronology; shared incubation starts within 24h and lasts 22-26h."""
+"""Chronology and 22-26h incubation checks; holding >24h is advisory."""
 import re
 from datetime import datetime,timedelta
 from services.membrane_dates_service import normalize_data
@@ -15,7 +15,7 @@ def validate_times(data,form=None,strict=False):
             issues.append(label+'格式或日期無效。');return None
     def stamp(value,label,issues):return parse(value,r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}','%Y-%m-%dT%H:%M',label,issues)
     for i,batch in enumerate(data.get('batches',[])):
-        issues=[]
+        issues=[];warnings=[];sample_warnings=[]
         analysis=parse(batch.get('inspection_date'),r'\d{4}-\d{2}-\d{2}','%Y-%m-%d','檢驗分析日期',issues)
         start=stamp(batch.get('start'),'培養開始日期時間',issues)
         end=stamp(batch.get('end'),'培養結束日期時間',issues)
@@ -25,13 +25,14 @@ def validate_times(data,form=None,strict=False):
             name=row.get('number') or row.get('sid') or '未命名樣品'
             sampled=stamp(row.get('sampled_at'),name+'：採樣日期時間',issues)
             received=stamp(row.get('received_at'),name+'：收檢日期時間',issues)
-            clock=parse(row.get('inspection'),r'\d{2}:\d{2}','%H:%M',name+'：檢驗時間',issues)
-            tested=datetime.combine(analysis.date(),clock.time()) if analysis and clock else None
-            for earlier,later,message in [(sampled,received,'收檢不可早於採樣'),(received,tested,'檢驗不可早於收檢'),(tested,start,'培養開始不可早於檢驗'),(sampled,start,'培養開始不可早於採樣')]:
+            for earlier,later,message in [(sampled,received,'收檢不可早於採樣'),(received,start,'培養開始不可早於收檢'),(sampled,start,'培養開始不可早於採樣')]:
                 if earlier and later and later<earlier:issues.append(name+'：'+message+'日期時間。')
-            if sampled and start and start-sampled>timedelta(hours=24):
-                issues.append(name+'：須於採樣後24小時內開始培養。')
-        results.append(dict(batch=i,issues=issues,passed=not issues))
+            if sampled and start and start-sampled>timedelta(hours=24) and '樣品過時效' not in str(row.get('lims_note2') or ''):
+                hours=(start-sampled).total_seconds()/3600
+                message=name+'：採樣至培養開始為{:.2f}小時，超過24小時；請確認並於備註說明記錄。'.format(hours)
+                warnings.append(message)
+                sample_warnings.append(dict(sid=row.get('sid'),message=message))
+        results.append(dict(batch=i,issues=issues,warnings=warnings,sample_warnings=sample_warnings,passed=not issues))
     if strict:
         errors=['批次'+str(r['batch']+1)+'：'+v for r in results for v in r['issues']]
         if errors:raise ValueError('\n'.join(errors))

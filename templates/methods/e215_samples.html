@@ -1,3 +1,4 @@
+<!-- stage36b1-timefix -->
 <style>
 .e215-actions {display:flex; justify-content:flex-end; gap:10px; flex-wrap:wrap; padding:12px 16px;}
 .e215-actions .e215-action {background:var(--bg); color:var(--ink); border:1px solid var(--edge); opacity:1; border-radius:6px; padding:10px 24px; min-height:44px; font-size:16px; white-space:nowrap; }
@@ -64,10 +65,10 @@ button.phyon-record-action:disabled {
       <h2 id="e215-picker-title">選擇樣品</h2>
       <div style="max-height:55vh;overflow:auto">
     <table class="eacs-table">
-      <thead><tr><th>選取</th><th>樣品編號</th><th>分析人員</th><th>收樣日期</th><th>收樣時間</th></tr></thead>
+      <thead><tr><th>選取</th><th>樣品編號</th><th>分析人員</th><th>收樣日期</th><th>收樣時間</th><th>樣品資訊</th></tr></thead>
       <tbody>
         {% for row in lookup.rows or [] %}
-        <tr><td><input type="checkbox" data-sid="{{ row.sid }}" aria-label="選取 {{ row.number }}"></td><td>{{ row.number }}</td><td>{{ row.employee }}</td><td>{{ row.received }}</td><td>—</td></tr>
+        <tr><td><input type="checkbox" data-sid="{{ row.sid }}" aria-label="選取 {{ row.number }}"></td><td>{{ row.number }}</td><td>{{ row.employee }}</td><td>{{ row.received }}</td><td>—</td><td style="white-space:pre-wrap;overflow-wrap:anywhere">{{ row.lims_note2 or "—" }}</td></tr>
         {% endfor %}
       </tbody>
     </table>
@@ -146,6 +147,7 @@ button.phyon-record-action:disabled {
   const list = get("e215-preview-list");
   const dual = list.dataset.dual === "1";
   const sampleRows = new Map();
+  const limsSampleMap = new Map({{ (lookup.rows or []) | tojson }}.map(row => [String(row.sid), row]));
   const blankRows = new Map();
   const batchFields = new Map();
   // Finite 24-hour selectors; canonical value remains YYYY-MM-DDTHH:mm.
@@ -283,7 +285,15 @@ button.phyon-record-action:disabled {
       return field;
     }
     if (isBlank) cell().textContent = "—";
-    else makeSamplingTime(input("採樣時間", "time"), number);
+    else {
+      const samplingInput = input("採樣時間", "time");
+      makeSamplingTime(samplingInput, number);
+      const source = limsSampleMap.get(String(sid));
+      if (source?.sample_time) {
+        samplingInput.value = source.sample_time;
+        samplingInput.syncTimeParts();
+      }
+    }
     const tray = document.createElement("select");
     tray.className = "eacs-form-control";
     tray.setAttribute("aria-label", number + " 定量盤");
@@ -456,7 +466,7 @@ button.phyon-record-action:disabled {
     add.className = "eacs-button";
     add.textContent = "新增稀釋倍數";
     add.addEventListener("click", () => addDilution("").focus());
-    detail.appendChild(add);
+    if (!isBlank) detail.appendChild(add); // blank always uses one dilution at factor 1
     for (const name of groups) {
       const report = input(name + " 報告值", "text");
       report.readOnly = true;
@@ -474,6 +484,17 @@ button.phyon-record-action:disabled {
       report.setAttribute("aria-label", number + " " + name + " 報告值（MPN/100 mL）");
       reports.set(name, report);
     }
+    const remarkCell = cell();
+    if (!isBlank) {
+      const remark = document.createElement('textarea');
+      remark.className = 'eacs-form-control e215-note2-remark';
+      remark.rows = 3; remark.maxLength = 300;
+      remark.setAttribute('aria-label', number + ' 備註說明');
+      const lookup = {{ (lookup.rows or []) | tojson }};
+      const source = lookup.find(item => String(item.sid) === String(sid));
+      remark.value = source?.lims_note2 || '';
+      remarkCell.appendChild(remark);
+    } else remarkCell.textContent = '—';
     row.addDilution = addDilution;
     return row;
   }
@@ -491,7 +512,7 @@ button.phyon-record-action:disabled {
       table.className = "eacs-table";
       const header = table.createTHead().insertRow();
       const labels = ["樣品編號", "採樣時間", "定量盤", "稀釋倍數明細",
-        ...(dual ? ["Coliform 報告值", "E. coli 報告值"] : ["Coliform 報告值"])];
+        ...(dual ? ["Coliform 報告值", "E. coli 報告值"] : ["Coliform 報告值"]), "備註說明"];
       for (const label of labels) {
         const th = document.createElement("th");
         th.scope = "col";
@@ -574,6 +595,7 @@ button.phyon-record-action:disabled {
       fields: [...scroll.previousElementSibling.querySelectorAll(".e215-batch-value")].map(el => el.value),
       rows: [...scroll.firstElementChild.tBodies[0].rows].map(row => ({
         time: row.querySelector('input[type="time"]')?.value || "",
+         remark: row.querySelector(".e215-note2-remark")?.value || "",
         tray: row.cells[2].firstElementChild.value,
         lines: [...row.cells[3].querySelector("tbody").rows].map(line => ({
           selected: line.querySelector('input[type="radio"]').checked,
@@ -595,7 +617,9 @@ button.phyon-record-action:disabled {
         const time = row.querySelector('input[type="time"]');
         if (time) { time.value = saved.time; time.syncTimeParts(); }
         const tray = row.cells[2].firstElementChild;
-        tray.value = saved.tray;
+                 tray.value = saved.tray;
+         const remark = row.querySelector(".e215-note2-remark");
+         if (remark && typeof saved.remark === "string") remark.value = saved.remark;
         saved.lines.slice(1).forEach(line => row.addDilution(line.factor));
         [...row.cells[3].querySelector("tbody").rows].forEach((line, k) => {
           const old = saved.lines[k];

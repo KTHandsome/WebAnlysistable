@@ -20,12 +20,14 @@ def validate_data(data, method):
         if not isinstance(sid, str) or not sid or sid in seen or not isinstance(name, str) or len(name) > 64:
             raise ValueError('樣品編號或識別碼不符。')
         seen.add(sid)
-        for key in ('time','inspection'):
+        for key in ('time',):
             if not isinstance(row.get(key,''),str) or len(row.get(key,'')) > 16:
                 raise ValueError('時間格式不符。')
         for key in ('sampled_at','received_at'):
             if key in row and (not isinstance(row[key],str) or len(row[key])>19):
                 raise ValueError('樣品日期時間格式不符。')
+        if not isinstance(row.get('remark',''),str) or len(row.get('remark','')) > 300:
+            raise ValueError('備註說明須為文字，最多300字。')
         lines = row.get('lines')
         if not isinstance(lines,list) or not 1 <= len(lines) <= (1 if method == 'E230' else 7):
             raise ValueError('稀釋列數不符。')
@@ -97,6 +99,8 @@ def entry():
             item,control,report = saved['method_data'],saved['control_data'],saved['report_data']
         else:
             item,control = settings(current_app.root_path,form)
+            from services.examitem_status_service import check_new_record  # stage36a1-membrane
+            check_new_record(current_app.root_path, item["EXAMNO"])
             entry_dates(form)
             report,error = load_report_setting(item)
             if error or not report:
@@ -111,13 +115,37 @@ def entry():
             data = payload.get('data')
             validate_data(data,method)
             data=normalize_data(data)
+            # Stage36B1: bind LIMS note to server-owned lookup; never trust client remark/note.
+            if saved:
+                trusted = {str(r.get('sid')): str(r.get('lims_note2') or '')
+                           for r in saved['state'].get('data', {}).get('samples', [])}
+            elif any(not str(row['sid']).startswith('MANUAL-') for row in data['samples']):
+                from services.membrane_samples_service import load_page as lookup_note_page
+                lookup_start = form.get('analysis_start_date', '')
+                verified_page = lookup_note_page(item, form, user,
+                    {'lookup':'1', 'received_from':str(payload.get('received_from') or lookup_start)}, current_app.logger)
+                if verified_page.get('error'):
+                    raise ValueError('無法驗證 LIMS 樣品資訊：'+verified_page['error'])
+                trusted = {str(r['sid']):str(r.get('lims_note2') or '')
+                           for r in (verified_page.get('rows') or [])}
+            else:
+                trusted = {}
+            for sample in data['samples']:
+                sid = str(sample['sid'])
+                if not sid.startswith('MANUAL-') and sid not in trusted:
+                    raise ValueError('樣品未在 LIMS 查詢清單內，請重新查詢：'+sid)
+                note = trusted.get(sid, '')
+                sample['lims_note2'] = note
+                # Legacy/first selection: show the source note without replacing user edits.
+                if note and not str(sample.get('remark') or '').strip():
+                    sample['remark'] = note[:300]
             action = payload.get('action')
             if action == 'calculate':
                 results=[]
                 calculation_rows = list(data['samples']) + [dict(sid='BLANK-'+str(i), lines=b['blank']['lines']) for i,b in enumerate(data['batches'])]
                 for row in calculation_rows:
                     try:
-                        results.append(dict(sid=row['sid'],result=calculate_sample(method,row['lines'],control['DC_UCL'])))
+                        results.append(dict(sid=row['sid'],result=calculate_sample(method,row['lines'],control.get('DC_UCL', ''))))
                     except ValueError as exc:
                         results.append(dict(sid=row['sid'],error=str(exc)))
                 return jsonify(results=results,time_checks=validate_times(data,form))
@@ -129,7 +157,7 @@ def entry():
                 from services.membrane_lims_service import build_membrane_lims
                 preview = formal_state(data,method,control)
                 export_record=SimpleNamespace(method_code=method,exam_no=item['EXAMNO'],
-                    analysis_start_date=form['analysis_start_date'],method_name=control['EM_NO'],
+                    analysis_start_date=form['analysis_start_date'],method_name=control.get('EM_NO') or item.get('METHOD_CODE', method),
                     analyst_employee_id=str(user.get('employee_id') or ''),analyst_name=str(user.get('employee_name') or ''))
                 try:
                     output=build_membrane_lims(export_record,preview,Path(current_app.root_path)/'resources'/'lims'/'lims匯入表格.xlsx')
@@ -142,8 +170,8 @@ def entry():
                 from services.membrane_pdf_service import build_membrane_pdf
                 from flask import send_file
                 preview = formal_state(data,method,control)
-                header = dict(report,_DC_UCL=control['DC_UCL'])
-                pdf = build_membrane_pdf(preview['membrane_batches'],header,method,control['EM_NO'],
+                header = dict(report,_DC_UCL=control.get('DC_UCL', ''))
+                pdf = build_membrane_pdf(preview['membrane_batches'],header,method,control.get('EM_NO') or item.get('METHOD_CODE', method),
                     str(user.get('employee_name') or ''),preview=True)
                 return send_file(pdf,mimetype='application/pdf',as_attachment=True,
                     download_name=method+'_Preview.pdf',max_age=0)

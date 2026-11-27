@@ -561,6 +561,8 @@ def build_w434_pdf(
             top_y - 39,
             "檢驗項目："
             + analyte_display
+            + ("　｜　檢測類別：" + str(form_data.get("category") or "").strip().upper()
+                if form_data and str(form_data.get("category") or "").strip() else "")
         )
 
         # -----------------------------

@@ -47,22 +47,43 @@ def identity(row):
                      text(row.get("pdf_sample_tag")).upper()])
 
 
+def _dilution_key(row):
+    """Use the explicit parser dilution factor; do not infer it from the QC family."""
+    raw = row.get("label_dilution_factor")
+    try:
+        factor = float(raw if raw not in (None, "") else 1)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if not math.isfinite(factor) or factor <= 0:
+        return None
+    return factor
+
+
 def source_links(rows, assignments):
-    """Bind each QC family to its first preceding raw original, before any filtering."""
+    """Bind linked QC to an earlier original of the SAME dilution and ICP channel.
+
+    A mixed series can contain SAMPLE/DUP/MS at 1x followed by SAMPLE/DUP/MS
+    at 50x.  The previous family-only cache assigned later 50x QC to the 1x
+    sample and produced incorrect recoveries.  Missing matches stay unlinked.
+    """
     last, families, links = {}, {}, {}
     for row in rows:
         batch = assignments.get(text(row.get("sequence")))
         if not batch:
             continue
         role = text(row.get("role")).upper()
-        if role == "SAMPLE" and row.get("element_applicability") == "APPLICABLE":
-            last[batch] = row
-        elif role in LINKED and row.get("element_applicability") == "APPLICABLE":
+        if row.get("element_applicability") != "APPLICABLE":
+            continue
+        dilution = _dilution_key(row)
+        channel = (batch, text(row.get("element")), text(row.get("wavelength")), dilution)
+        if role == "SAMPLE":
+            last[channel] = row
+        elif role in LINKED:
             label = text(row.get("base_label") or row.get("sample_label")).upper()
-            m = re.match(r"^(?:DUP|MSD|MS)(?:-?(\d+[A-Z]*))?(?:\(|$)", label)
-            family = (batch, m.group(1) or batch) if m else None
+            m = re.match(r"^(?:DUP|MSD|MS)(?:-?(\d+[A-Z]*))?(?:\(|$)", label.split("*", 1)[0])
+            family = (channel, m.group(1) or batch) if m else None
             if family not in families:
-                families[family] = last.get(batch) if family else None
+                families[family] = last.get(channel) if family else None
             parent = families.get(family)
             links[text(row.get("sequence"))] = {
                 "parent_identity": identity(parent) if parent else "",
@@ -163,9 +184,15 @@ def build_sample_view(work, channel, category_view, calibrations, lookup_error=N
             row["manual_adoption"] = None
             parent = links.get(text(source.get("sequence")), {})
             selected_parent = source_samples.get(parent.get("parent_identity"))
-            if selected_parent and selected_parent["batch_id"] != batch_id:
+            if selected_parent and (selected_parent["batch_id"] != batch_id
+                    or text(selected_parent.get("source_sequence")) != text(parent.get("parent_source_sequence"))):
+                # A different dilution of the same LIMS sample was selected.
+                # Its QC group must not inherit this row's earlier raw original.
+                if role in LINKED:
+                    continue
                 selected_parent = None
             if (not selected_parent and not lookup_error and role in LINKED
+                    and parent.get("parent_identity") not in source_samples
                     and settings[batch_id]["ready"]):
                 key = parent.get("parent_identity")
                 seq = text(parent.get("parent_source_sequence"))

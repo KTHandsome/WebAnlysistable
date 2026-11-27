@@ -1,3 +1,4 @@
+import re
 from analysis.sample_category_filter import (
     detect_formal_sample_category,
     get_analysis_category
@@ -61,6 +62,18 @@ def is_ccbk_row(row):
 
 def detect_batch_category(rows):
 
+    # stage36b2-mdl-by-id-v3
+    # Older W330 imports assigned the role SAMPLE to MDL-N.
+    # Do not inherit a previous W/G category across a separate MDL study.
+    mdl_rows = [r for r in rows if str(r.get("role") or "").strip().upper() == "MDL"
+                or re.match(r"^MDL(?:-|$|[0-9])", str(r.get("sample_id") or "").strip().upper())]
+    if mdl_rows:
+        formal_rows = [r for r in rows
+                       if str(r.get("role") or "").strip().upper() == "SAMPLE"
+                       and not re.match(r"^MDL(?:-|$|[0-9])", str(r.get("sample_id") or "").strip().upper())
+                       and detect_formal_sample_category(r.get("sample_id", ""))]
+        return "MIXED" if formal_rows else "MDL"
+
     categories = set()
 
     for row in rows:
@@ -95,6 +108,13 @@ def detect_batch_category(rows):
         return next(iter(categories))
 
     if len(categories) == 0:
+        # stage36b2-mdl-explicit-category-v2
+        # MDL is an independent verification, not a W/G sample batch.
+        if any(
+            str(row.get("role") or "").strip().upper() == "MDL"
+            for row in rows
+        ):
+            return "MDL"
         return None
 
     return "MIXED"
@@ -294,6 +314,17 @@ def split_analysis_batches(rows):
                     True
             }
         )
+
+    # stage36b2-w330-terminal-qc-category-v1
+    # A QC-only closing batch inherits the most recent unambiguous sample
+    # category. Do NOT treat an unknown category as globally shared.
+    last_sample_category = None
+    for batch in batches:
+        category = batch.get("batch_category")
+        if category not in (None, "MIXED"):
+            last_sample_category = category
+        elif category is None and last_sample_category:
+            batch["batch_category"] = last_sample_category
 
     return (
         batches,
@@ -503,10 +534,9 @@ def filter_batches_by_exam_no(
                     sequence_no
                 )
 
-        elif batch_category in {
-            None,
-            selected_category
-        }:
+        elif batch_category == selected_category:
+            # stage36b2: only a demonstrably matching batch may be retained.
+            # Unknown-only batches without a preceding category are excluded.
 
             filtered_batch_rows = []
 

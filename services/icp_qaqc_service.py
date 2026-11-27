@@ -27,6 +27,22 @@ def concentration(row, factor):
     return number(value * factor) if value is not None and factor is not None else None
 
 
+def spike_basis_concentration(row, factor):
+    """Convert the final original concentration to the spiked solution basis.
+
+    The method's MS_SPIKE_CONC is a solution concentration, so comparing a
+    50x back-calculated sample value directly to that spike is incorrect.
+    Keep the usual original-concentration basis for reporting and DUP RPD.
+    """
+    if row is None:
+        return None
+    value = concentration(row, factor)
+    dilution = number(row.get("dilution_factor"))
+    if value is None or dilution is None or dilution <= 0:
+        return None
+    return value / dilution
+
+
 def limits(control, prefix):
     return {name.lower(): number(control.get(prefix + "_" + name)) for name in ("LCL", "LWL", "UWL", "UCL")}
 
@@ -171,8 +187,9 @@ def build_icp_qaqc_view(category_view, sample_view, lookup_error=None):
                       "status": "無法判定", "reason": "本批沒有有效的 DUP 資料。"})
         for row in [r for r in active if r.get("role") in {"MS", "MSD"}]:
             parent = parent_of(row, by_id)
-            original = concentration(parent, factor) if parent else None
-            value = concentration(row, factor)
+            # Spike is defined for the diluted measurement solution.
+            original = spike_basis_concentration(parent, factor) if parent else None
+            value = spike_basis_concentration(row, factor)
             spike = number(method.get("MS_SPIKE_CONC"))
             if spike is not None and spike <= 0:
                 spike = None

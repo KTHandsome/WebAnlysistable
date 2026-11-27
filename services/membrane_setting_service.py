@@ -40,15 +40,22 @@ def settings(root, form):
     if len(found) != 1:
         raise ValueError('請選擇唯一對應的 E202／E230 類別與測項。')
     item = found[0]
+    # stage36a2: no chart is different from a malformed, enabled control limit.
     control = item.get('control')
-    if not control or control.get('DC') != '1':
-        raise ValueError('查無此年度、檢項的DUP管制設定。')
-    try:
-        upper = Decimal(control.get('DC_UCL',''))
-        if not upper.is_finite() or upper < 0:
-            raise InvalidOperation
-    except (InvalidOperation, ValueError):
-        raise ValueError('DUP 管制上限 DC_UCL 未填或無效。')
+    if control is None:
+        control = {'CTRL_YEAR': str(form.get('ctrl_year') or ''),
+                   'EXAMNO': str(item.get('EXAMNO') or ''),
+                   'EM_NO': str(item.get('METHOD_CODE') or ''),
+                   'DC': '0', 'DC_UCL': '', '_NO_CONTROL_CHART': True}
+    elif control.get('DC') == '1':
+        try:
+            upper = Decimal(str(control.get('DC_UCL') or ''))
+            if not upper.is_finite() or upper < 0:
+                raise InvalidOperation
+        except (InvalidOperation, ValueError):
+            raise ValueError('DUP 管制上限 DC_UCL 未填或無效。')
+    else:
+        control = dict(control, DC_UCL='', _NO_CONTROL_CHART=True)
     return item, control
 
 

@@ -1,3 +1,4 @@
+﻿# stage36b1-timefix
 from services.basic_info_validation_service import (
     REQUIRED_FIELDS, DATE_FIELDS, validate_basic_info_for_analysis,
 )
@@ -683,6 +684,7 @@ def load_method_analysis_modes():
     }
 
 from services import membrane_setting_service
+from services.examitem_status_service import check_new_record as check_examitem_new_record  # stage36a1
 from routes.membrane_routes import bp as membrane_bp
 app.register_blueprint(membrane_bp)
 
@@ -763,6 +765,11 @@ def e215_manual_entry():
                 raise ValueError("Invalid E215 draft")
             form = saved["form_data"]
         item, error = e215_entry_service.validate_entry(form, e215_entry_service.load_options(app.root_path))
+        if not error and item and not work_id:
+            try:
+                check_examitem_new_record(app.root_path, item["EXAMNO"])  # stage36a1-direct-e215
+            except ValueError as exc:
+                error = str(exc)
         if error:
             return (jsonify(error=error), 400) if request.method == "POST" else redirect(url_for("basic_info"))
         report, error = load_report_setting(item)
@@ -790,6 +797,8 @@ def e215_manual_entry():
                         raise ValueError("Invalid dilutions")
                     if row.get("tray") not in ("", "51", "97") or not isinstance(row.get("time"), str) or len(row["time"]) > 16:
                         raise ValueError("Invalid sample fields")
+                    if not isinstance(row.get("remark", ""), str) or len(row.get("remark", "")) > 300:
+                        raise ValueError("Invalid sample remark")
                     dual = item["EXAMNO"] in ("W-E21502", "D-E21502", "G-E21502")
                     for line in row["lines"]:
                         if not isinstance(line, dict) or type(line.get("selected")) is not bool:
@@ -830,7 +839,7 @@ def e215_manual_entry():
                     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,63}", name) or name.upper() in names:
                         return jsonify(error="請填寫不重複的樣品編號，可用英數字及 . _ / -。"), 400
                     names.add(name.upper())
-                    manual_rows.append(dict(sid=sid, number=name, employee="", received=""))
+                    manual_rows.append(dict(sid=sid, number=name, employee="", received="", lims_note2="", sample_time="", sampled_at=""))
                 page = dict(page, rows=manual_rows)
             elif entries is not None:
                 return jsonify(error="此暫存使用 LIMS 樣品，不能切換為手動輸入。"), 409
@@ -839,7 +848,10 @@ def e215_manual_entry():
                 return jsonify(error="樣品清單已變更，請重新查詢。"), 409
             page = dict(page, rows=[
                 dict(sid=str(row["sid"]), number=str(row["number"]),
-                     employee=str(row["employee"]), received=str(row["received"]))
+                     employee=str(row["employee"]), received=str(row["received"]),
+                      lims_note2=str(row.get("lims_note2") or ""),
+                      sample_time=str(row.get("sample_time") or ""),
+                      sampled_at=str(row.get("sampled_at") or ""))
                 for row in rows
             ])
             state = dict(e215_format=1, data=data, lookup=page)
@@ -1052,12 +1064,19 @@ def basic_info():
             .strip()
         )
 
+        # stage36b3-clear-basic-v1
+        # 清除基本資料 session，不刪 Draft 或正式紀錄。
+        if next_action == "clear_basic":
+            session.pop("basic_info_form", None)
+            return redirect(url_for("basic_info"))
+
         if membrane_setting_service.is_membrane(form_data):
             form_data.update(instrument_id="", instrument_model="", wavelength="")
             session["basic_info_form"] = form_data
             error = None
             try:
                 item, control = membrane_setting_service.settings(app.root_path, form_data)
+                check_examitem_new_record(app.root_path, item["EXAMNO"])  # stage36a1-basic-membrane
                 form_data["selected_exam_no"] = item["EXAMNO"]
                 session["basic_info_form"] = form_data
                 if next_action == "membrane_entry":
@@ -1071,6 +1090,11 @@ def basic_info():
             item, error = e215_entry_service.validate_entry(
                 form_data, e215_entry_service.load_options(app.root_path)
             )
+            if not error and item and next_action == "e215_entry":
+                try:
+                    check_examitem_new_record(app.root_path, item["EXAMNO"])  # stage36a1-basic-e215
+                except ValueError as exc:
+                    error = str(exc)
             form_data.update(selected_exam_no=item["EXAMNO"] if item else "",
                              instrument_id="", instrument_model="", wavelength="")
             session["basic_info_form"] = form_data
@@ -1225,6 +1249,13 @@ def basic_info():
                 "instrument_id"
             )
         ):
+
+            # stage36b3-w434-new-work-v1
+            # 新匯入不得繼承前一筆 W434 的 legacy 分析與正式紀錄鎖定。
+            # 有啟用 Stage35G 時，下一個 GET 仍由 Draft bridge 建立新 work_id。
+            if str(form_data.get("method_code") or "").strip().upper() == "W434":
+                clear_analysis_state(get_analysis_state_key("W434"))
+                session.pop(get_analysis_session_key("W434"), None)
 
             return redirect(
                 url_for(
@@ -3041,8 +3072,12 @@ def analysis_w330():
                         # --------------------------------
 
                         role = "SAMPLE"
+                        # stage36b2-w330-mdl-role-v3
+                        if sample_id_upper == "MDL" or sample_id_upper.startswith("MDL-"):
+                            role = "MDL"
+
  
-                        if (
+                        elif (
                                sample_id_upper == "ICBK"
                              or sample_id_upper.startswith(
                               "ICBK-"
@@ -3546,21 +3581,21 @@ def analysis_w330():
                                   )
                           )                            
 
-                          save_analysis_state(
-                              "W330_CURRENT",
-                               {                                                                         
-                                   "ra7000_data":ra7000_data,
-                                   "prm_rows":hg_pfm_rows,
-                                   "prm_results":hg_pfm_results, 
-                                   "calibration_rows":calibration_rows,
-                                   "calibration_result":calibration_result,
-                                   "sample_qaqc_rows":sample_qaqc_rows,
-                                   "included_batches":included_batches,
-                                   "qaqc_results":qaqc_results,
-                                    "qdl_value":qdl_value,
-                                    "uploaded_filename":uploaded_filename
-                              }
-                          )
+                      save_analysis_state(
+                          "W330_CURRENT",
+                           {                                                                         
+                               "ra7000_data":ra7000_data,
+                               "prm_rows":hg_pfm_rows,
+                               "prm_results":hg_pfm_results, 
+                               "calibration_rows":calibration_rows,
+                               "calibration_result":calibration_result,
+                               "sample_qaqc_rows":sample_qaqc_rows,
+                               "included_batches":included_batches,
+                               "qaqc_results":qaqc_results,
+                                "qdl_value":qdl_value,
+                                "uploaded_filename":uploaded_filename
+                          }
+                      )
                             
 
             except Exception as ex:

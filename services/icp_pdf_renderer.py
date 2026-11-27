@@ -201,8 +201,6 @@ def build_icp_pdf(form, bundles, saved_pfm, pfm_current):
                     label = str(row.get("sample_id") or "")
                     if row.get("check_position"):
                         label += "\n" + row["check_position"]
-                    if row.get("parent_sample_id"):
-                        label += "\n原樣：" + str(row["parent_sample_id"])
                     remark = interpretation(row)
                     if row.get("manual_adoption"):
                         remark += ("\n" if remark else "") + "採用（LIMS 未配對）"
@@ -228,9 +226,9 @@ def build_icp_pdf(form, bundles, saved_pfm, pfm_current):
                                     q.get("calculation_name", "") + " " + number(q.get("metric"), 2) + "%", bounds(q), q["status"] + ("\n" + q["reason"] if q.get("reason") else "")])
                 for q in qc["b"]:
                     summary.append(["3B " + q["source"], str(q["sample_a"]) + " / " + str(q["sample_b"]),
-                                    "RPD " + number(q.get("rpd"), 2) + "%", "≤ " + compact(q.get("ucl")) + "%", q["status"] + ("\n" + q["reason"] if q.get("reason") else "")])
+                                    "RPD " + number(q.get("rpd"), 2) + "%", "<= " + compact(q.get("ucl")) + "%", q["status"] + ("\n" + q["reason"] if q.get("reason") else "")])
                 for q in qc["c"]:
-                    summary.append(["3C " + q["role"], q["sample_id"] + "\n原樣：" + str(q.get("original_sample_id") or "—"),
+                    summary.append(["3C " + q["role"], q["sample_id"],
                                     "回收率 " + number(q.get("metric"), 2) + "%", bounds(q), q["status"] + ("\n" + q["reason"] if q.get("reason") else "")])
                 story.append(table(["項目", "樣品／配對", "結果", "判定標準", "符合性／說明"], summary, [15, 26, 17, 17, 25]))
     if not templates:

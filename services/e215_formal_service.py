@@ -1,3 +1,4 @@
+# stage36b1-timefix
 """Convert the saved E215 inputs to a formal record without a calibration curve."""
 import json
 import re
@@ -30,6 +31,7 @@ def result(raw, factor):
 def formal_state(state, exam_no):
     data = state["data"]
     names = {r["sid"]: r["number"] for r in state["lookup"]["rows"]}
+    notes = {r["sid"]: str(r.get("lims_note2") or "") for r in state["lookup"]["rows"]}
     dual = exam_no in ("W-E21502", "D-E21502", "G-E21502")
     batches, samples = [], []
     for index, batch in enumerate(data["batches"]):
@@ -39,6 +41,9 @@ def formal_state(state, exam_no):
         detail = []
         for sid, row in zip(ids, batch["rows"]):
             name = names[sid] if sid is not None else "實驗室空白"
+            if sid is None and (len(row.get("lines") or []) != 1 or
+                                str(row["lines"][0].get("factor")) != "1"):
+                raise ValueError("實驗室空白僅允許 1 倍，不得新增其他稀釋倍數。")
             tray = row["tray"]
             if not tray or (sid is not None and not row["time"]):
                 raise ValueError(name + "：請填定量盤與採樣時間（空白不需採樣時間）。")
@@ -67,10 +72,13 @@ def formal_state(state, exam_no):
             if len(selected) != 1:
                 raise ValueError(name + "：請選取一個報告倍數。")
             report_line = selected[0]
-            detail.append(dict(row, sample_id=name, lines=lines))
+            note = notes.get(sid, "") if sid is not None else ""
+            detail.append(dict(row, sample_id=name, lines=lines, lims_note2=note,
+                               remark=str(row.get("remark") or note)))
             target = report_line["outputs"][-1]["report"]
             samples.append(dict(sample_id=name, role="BLANK" if sid is None else "SAMPLE",
-                dilution_factor=int(report_line["factor"]), remark=target + " MPN/100 mL"))
+                dilution_factor=int(report_line["factor"]),
+                remark="；".join(x for x in [target + " MPN/100 mL", notes.get(sid, "") if sid is not None else "", str(row.get("remark") or "")] if x)))
         batches.append(dict(fields=batch["fields"], rows=detail))
     validate_batches(batches, include_ecoli=dual)
     return dict(state, e215_batches=batches, sample_qaqc_rows=samples)

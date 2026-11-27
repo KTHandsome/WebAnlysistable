@@ -1,7 +1,7 @@
 import os
 from datetime import timedelta
 
-SQL = """SELECT A.SID, S.KEEPID, A.EXAMNO, A.ANAMAN, S.KEEPDATE, S.SAMPEDATE, S.SAMPETIME, S.SAMPSDATE, S.SAMPSTIME, S.KEEPTIME
+SQL = """SELECT A.SID, S.KEEPID, A.EXAMNO, A.ANAMAN, S.KEEPDATE, S.SAMPEDATE, S.SAMPETIME, S.SAMPSDATE, S.SAMPSTIME, S.KEEPTIME, A.NOTE2
 FROM ANALYSIS A
 JOIN SAMPLE S ON S.SID = A.SID
 JOIN EMPLOY Y ON Y.EMPID = A.ANAMAN
@@ -64,7 +64,8 @@ def load_page(item, form, user, args, logger):
             sample_date,sample_time=(r[7],r[8]) if r[6] is None else (r[5],r[6])
             page['rows'].append(dict(sid=r[0],number=r[1],employee=r[3],
                 received=r[4].strftime('%Y-%m-%d') if r[4] else '—',
-                sampled_at=timestamp(sample_date,sample_time),received_at=timestamp(r[4],r[9])))
+                sampled_at=timestamp(sample_date,sample_time),received_at=timestamp(r[4],r[9]),
+                lims_note2=str(r[10] or "").strip()))
     except (pyodbc.Error, ValueError, RuntimeError):
         logger.warning("Membrane LIMS sample lookup failed")
         page["error"] = "無法查詢 LIMS，請稍後重試或確認 LIMS 連線。"

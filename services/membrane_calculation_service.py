@@ -25,12 +25,18 @@ def rounded(value, minimum):
 
 
 def duplicate(x, y, upper):
-    upper = float(upper)
-    if not isfinite(upper) or upper < 0:
-        raise ValueError('DUP 管制上限無效。')
+    # stage36a2: retain the DUP measurement, never infer PASS without a limit.
+    no_limit = upper is None or str(upper).strip() == ''
+    if not no_limit:
+        upper = float(upper)
+        if not isfinite(upper) or upper < 0:
+            raise ValueError('DUP 管制上限無效。')
     a, b = (x+1, y+1) if x == 0 or y == 0 else (x, y)
     r = abs(log10(a)-log10(b))
     exempt = x < 20 and y < 20
+    if no_limit:
+        return dict(r=r, display=format(r, '.4f'), upper=None, exempt=False,
+                    applicable=True, passed=None, status='未設定管制界限，未判定')
     return dict(r=r, display=format(r, '.4f'), upper=upper, exempt=exempt,
                 passed=exempt or r <= upper,
                 status='兩皿均小於20，免管制' if exempt else ('通過' if r <= upper else '超出管制上限，須重新分析'))
