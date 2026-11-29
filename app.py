@@ -1,4 +1,4 @@
-﻿# stage36b1-timefix
+# stage36b1-timefix
 from services.basic_info_validation_service import (
     REQUIRED_FIELDS, DATE_FIELDS, validate_basic_info_for_analysis,
 )
@@ -379,6 +379,9 @@ app.extensions[
 
 app.register_blueprint(icp_candidate_selection_bp)
 app.register_blueprint(icp_data_bp)
+from services.w785_basic_integration import preview_enabled as w785_preview_enabled, method_setting as w785_method_setting
+from routes.w785_calibration_routes import w785_calibration_bp
+app.register_blueprint(w785_calibration_bp)
 
 from routes.w430_import_routes import w430_import_bp
 app.register_blueprint(w430_import_bp)
@@ -675,6 +678,13 @@ def load_method_analysis_modes():
                 method_modes.setdefault(
                     method_code, set()
                 ).add(mode)
+
+    if w785_preview_enabled():
+        try:
+            w785_method_setting()
+            method_modes["W785"] = {"MULTI_ANALYTE"}
+        except (OSError, ValueError):
+            pass
 
     return {
         method_code: next(iter(modes))
@@ -1169,7 +1179,7 @@ def basic_info():
                 error_message
             ) = load_basic_info_data(
                 form_data
-            )
+            ) if str(form_data.get("method_code") or "").strip().upper() != "W785" else (None, None, None)
 
         else:
 
@@ -1181,6 +1191,37 @@ def basic_info():
                 error_message = (
                     "請選擇儀器後繼續。"
                 )
+
+        # Stage03A: W785 method and instrument are resolved through the existing CSVs.
+        if str(form_data.get("method_code") or "").strip().upper() == "W785":
+            if not w785_preview_enabled():
+                method_data = None
+                error_message = "W785 尚未開放正式使用；請在 SQLite 開發環境測試。"
+            else:
+                try:
+                    method_data = w785_method_setting()
+                    if not selected_instrument:
+                        error_message = "請先從方法對照清單選擇 W785 儀器。"
+                    else:
+                        error_message = None
+                except (ValueError, OSError) as exc:
+                    method_data = None
+                    error_message = str(exc)
+            control_data = None
+            # Switching instrument invalidates any previously chosen calibration.
+            if session.get("w785_selected_instrument_id") != form_data.get("instrument_id"):
+                session.pop("w785_selected_calibration_id", None)
+                session.pop("w785_selected_instrument_id", None)
+
+        if next_action == "import_w785":
+            if not error_message and method_data and selected_instrument:
+                failures = validate_basic_info_for_analysis(form_data, True)
+                if failures:
+                    basic_info_validation_message = "請先完善基本資料：\n" + "\n".join(x["message"] for x in failures)
+                    error_message = basic_info_validation_message
+                else:
+                    return redirect(url_for("w785_calibration_bp.index"))
+            error_message = error_message or "W785 方法、儀器或測試權限尚未確認。"
 
         if next_action in {
             "import_icp", "import_w427", "import_w430", "manual_entry",
@@ -1306,7 +1347,16 @@ def basic_info():
                 error_message
             ) = load_control_and_method_data(
                 form_data
-            )
+            ) if str(form_data.get("method_code") or "").strip().upper() != "W785" else (None, None, None)
+
+        # Stage03A: W785 remains inactive for formal LIMS, but is visible in local test mode.
+        if str(form_data.get("method_code") or "").strip().upper() == "W785" and w785_preview_enabled():
+            try:
+                method_data = w785_method_setting()
+                control_data = None
+                error_message = None
+            except (ValueError, OSError) as exc:
+                method_data, control_data, error_message = None, None, str(exc)
 
     return render_template(
         "basic_info.html",

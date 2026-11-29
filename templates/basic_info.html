@@ -537,6 +537,7 @@
     {% if method_data and form_data.instrument_id %}
 
     <!-- 手動輸入 -->
+    {% if method_data.DATA_ENTRY_MODE|upper in ('MANUAL', 'BOTH') %}
     <div
         id="manual-entry-actions"
         style="
@@ -554,7 +555,7 @@
 </button>
 
     </div>
-
+    {% endif %}
 
 {% if
     method_data
@@ -564,7 +565,8 @@
         "TOC_PDF",
         "ICP5110_PDF",
         "ICP5800_PDF",
-        "UV_TXT"
+        "UV_TXT",
+        "AGILENT_GCMS_XLS"
     ]
 %}
 
@@ -581,7 +583,7 @@
     class="eacs-button eacs-button-primary"
     onclick="submitBasicInfoForImport()"
 >
-    {{ "匯入 UV TXT" if method_data.IMPORT_TYPE|upper == "UV_TXT" else "匯入 PDF" }}
+    {{ "進入 W785 檢量線管理" if method_data.IMPORT_TYPE|upper == "AGILENT_GCMS_XLS" else ("匯入 UV TXT" if method_data.IMPORT_TYPE|upper == "UV_TXT" else "匯入 PDF") }}
         </button>
 
     </div>
@@ -1184,6 +1186,10 @@ function submitBasicInfoForImport() {
     } else if (method === "W430") {
 
         nextAction.value = "import_w430";
+
+    } else if (method === "W785") {
+
+        nextAction.value = "import_w785";
 
     } else if (methodAnalysisModes[method] === "MULTI_ANALYTE") {
 
