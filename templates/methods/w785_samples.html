@@ -1,0 +1,418 @@
+{% extends "base.html" %}
+{% block title %}W785｜樣品批次匯入{% endblock %}
+{% block content %}
+{% macro w785_cal_label(c) -%}
+{{- ((c.calibrated_at|string)[:10] | replace('-', '')) ~ '-' ~ c.instrument_model -}}
+{%- endmacro %}
+{% macro w785_cal_label_from_id(ident) -%}
+{%- set matched = namespace(label='') -%}
+{%- if calibrations is defined -%}
+{%- for c in calibrations -%}
+{%- if c.calibration_id == ident -%}
+{%- set matched.label = w785_cal_label(c) -%}
+{%- endif -%}
+{%- endfor -%}
+{%- endif -%}
+{{- matched.label if matched.label else ident -}}
+{%- endmacro %}
+<style>
+.w785s-group-title{font-size:13px;font-weight:700;cursor:pointer;padding:10px 5px;color:#235669}
+.w785s-nav details a{font-size:12px;padding:9px 9px 9px 13px}
+.w785s-nav details+details{border-top:1px solid #ccdfe3;margin-top:10px;padding-top:5px}
+.w785s-nav a.active{background:#d8e9e9}
+
+.w785s-page{font-family:'Microsoft JhengHei','Noto Sans TC',sans-serif;color:var(--eacs-text,#263848);max-width:1840px;margin:auto;padding:8px 0 30px;box-sizing:border-box}
+.w785s-page *{box-sizing:border-box}.w785s-head{display:flex;justify-content:space-between;align-items:flex-start;gap:15px;flex-wrap:wrap;margin-bottom:12px}
+.w785s-head h1{font-size:24px;margin:0 0 4px}.w785s-help{color:#617383;font-size:13px;margin:4px 0 12px;line-height:1.6}
+.w785s-actions{display:flex;gap:9px;flex-wrap:wrap}.w785s-actions a{text-decoration:none}
+.w785s-layout{display:grid;grid-template-columns:176px minmax(0,1fr);gap:12px;align-items:start}
+.w785s-nav{background:#eef5f6;border:1px solid #cbdce1;border-radius:10px;padding:12px;position:sticky;top:16px}
+.w785s-nav a{display:block;color:#2d5966;text-decoration:none;padding:11px 9px;border-radius:7px;font-size:13px}
+.w785s-nav a.active{background:#d8e9e9;color:#145b69;font-weight:700}.w785s-nav .muted{font-size:12px;color:#788b93;padding:10px 9px}
+.w785s-card{background:#fff;border:1px solid var(--eacs-border,#dce2e8);border-radius:10px;padding:18px;margin-bottom:12px;min-width:0}
+.w785s-card h2{font-size:18px;margin:0 0 13px}.w785s-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.w785s-meta{background:#f5f8fa;border:1px solid #dce5eb;padding:10px 12px;border-radius:8px;min-width:0}
+.w785s-meta small{display:block;font-size:12px;color:#657889;margin-bottom:5px}.w785s-meta strong{overflow-wrap:anywhere}
+.w785s-note{background:#fff8e9;border:1px solid #efdbac;padding:11px 14px;border-radius:8px;font-size:13px;line-height:1.6;margin-bottom:12px}
+.w785s-field{font-size:13px;font-weight:600;display:block;margin:12px 0}.w785s-input{font:inherit;font-weight:400;color:inherit;width:100%;min-height:38px;border-radius:7px;padding:8px;border:1px solid #cbd5df;margin-top:6px}
+.w785s-scroll{width:100%;overflow:auto;border:1px solid #dce2e8;border-radius:8px}.w785s-table{border-collapse:collapse;width:100%;font-size:13px}
+.w785s-table th,.w785s-table td{padding:9px 10px;text-align:left;border-bottom:1px solid #e0e7ed;vertical-align:middle}
+.w785s-table th{background:#f1f5f8;white-space:nowrap}.w785s-table tbody tr:nth-child(even){background:#fafcfd}
+.w785s-table .w785s-factor{width:100px;min-width:70px;min-height:32px;padding:5px 8px;border:1px solid #bdced9;border-radius:6px;font:inherit}
+.w785s-small{font-size:12px;color:#627788}.w785s-tag{background:#fff2d8;border:1px solid #f0dda9;color:#795800;border-radius:7px;padding:3px 8px;display:inline-block;font-size:12px}
+.w785s-peaks{max-height:480px;overflow:auto}.w785s-peaks table{font-size:12px}.w785s-peaks table td{padding:6px 8px}
+.w785s-delete{border:1px solid #cd7777;background:#fff5f5;color:#a12929;cursor:pointer;white-space:nowrap}
+.w785s-delete:hover{background:#ffe8e8}
+.w785s-ops{display:flex;flex-wrap:wrap;align-items:center;gap:7px}
+.w785s-break{overflow-wrap:anywhere}.w785s-status{border:1px solid #cbdfe8;background:#f0f8fb;border-radius:8px;padding:10px 12px;margin-bottom:10px;font-size:13px}
+@media (min-width:1100px){.w785s-page{width:calc(100vw - 230px);max-width:1920px;margin-left:50%;transform:translateX(-50%);padding:6px 3px 30px}}
+@media(max-width:900px){.w785s-layout{grid-template-columns:1fr}.w785s-nav{position:static}.w785s-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:550px){.w785s-grid{grid-template-columns:1fr}.w785s-card{padding:12px}}
+
+/* Stage05C: fixed-width result browser; CSS only, no calculation changes */
+.w785s-trial-heading{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:20px 0 10px}
+.w785s-trial-heading h3{font-size:16px;margin:0}
+.w785s-trial-tools{display:flex;gap:7px;flex-wrap:wrap}
+.w785s-trial-tool{border:1px solid #b7cbd3;background:#f6fafa;color:#315965;font:inherit;font-size:12px;border-radius:7px;padding:6px 11px;cursor:pointer}
+.w785s-trial-tool:hover{background:#e6f0f1}
+.w785s-version{border:1px solid #d6e1e8;border-radius:10px;background:#fff;margin:10px 0;overflow:hidden}
+.w785s-version>summary{list-style:none;cursor:pointer;display:grid;grid-template-columns:26px minmax(190px,1fr) minmax(155px,.85fr) 22px;gap:10px;align-items:center;padding:13px 14px;background:#f1f6f9;color:#294455;font-size:13px;min-height:50px}
+.w785s-version>summary::-webkit-details-marker,.w785s-file-entry>summary::-webkit-details-marker{display:none}
+.w785s-version>summary::before{content:'▸';font-size:16px;color:#44778a;grid-column:1}
+.w785s-version[open]>summary::before{content:'▾'}
+.w785s-version>summary .w785s-v-time{grid-column:2;font-weight:700;font-variant-numeric:tabular-nums}
+.w785s-version>summary .w785s-v-id{font-size:12px;color:#536c7d;font-family:Consolas,monospace}
+.w785s-version>summary .w785s-v-status{display:inline-block;background:#e8f1f3;color:#255e68;border:1px solid #c8dbe0;border-radius:6px;padding:4px 8px;font-weight:650;text-align:center}
+.w785s-version>summary .w785s-v-arrow{font-size:11px;color:#59788a;text-align:right}
+.w785s-version-body{padding:12px 14px 15px}
+.w785s-file-head,.w785s-file-entry>summary{display:grid;grid-template-columns:26px minmax(0,1.55fr) 88px 95px minmax(0,1fr) 25px;gap:9px;align-items:center}
+.w785s-file-head{font-size:12px;color:#637a89;font-weight:700;padding:8px 12px;border-bottom:1px solid #d5e2e8;background:#f7fafb}
+.w785s-file-entry{border-bottom:1px solid #e0e9ee}
+.w785s-file-entry:last-child{border-bottom:0}
+.w785s-file-entry>summary{list-style:none;cursor:pointer;padding:11px 12px;min-height:45px;font-size:13px}
+.w785s-file-entry>summary:hover{background:#edf5f7}
+.w785s-file-entry>summary::before{content:'▸';color:#4d8090;font-size:14px}
+.w785s-file-entry[open]>summary::before{content:'▾'}
+.w785s-file-entry>summary .w785s-file-name{font-weight:600;overflow-wrap:anywhere}
+.w785s-file-entry>summary .w785s-file-role{font-size:12px;color:#55727d}
+.w785s-file-entry>summary .w785s-file-factor{font-variant-numeric:tabular-nums}
+.w785s-file-entry>summary .w785s-file-source{color:#546978;font-size:12px;overflow-wrap:anywhere}
+.w785s-file-body{padding:12px;background:#fcfefe;border-top:1px solid #e0e9ee}
+.w785s-file-list{border:1px solid #d5e2e8;border-radius:8px;overflow:hidden}
+.w785s-row-result{white-space:nowrap;font-variant-numeric:tabular-nums}
+/* Stage05D: trial table sequence and readable result statuses */
+.w785s-result-table th:first-child,.w785s-result-table td:first-child{width:56px;min-width:52px;max-width:60px;text-align:center;font-variant-numeric:tabular-nums;color:#466778}
+.w785s-result-table td:first-child{font-weight:650;background:#f5f9fb}
+.w785s-result-table .w785s-cell-state{white-space:nowrap;font-weight:600}
+.w785s-result-table .w785s-state-ok{color:#27705c}
+.w785s-result-table .w785s-state-warn{color:#916018}
+.w785s-result-table .w785s-state-bad{color:#a43139}
+.w785s-result-table .w785s-state-neutral{color:#5c6d7b}
+.w785s-result-legend{font-size:12px;color:#607487;line-height:1.7;margin:6px 0 10px}
+
+@media(max-width:860px){.w785s-file-head{display:none}.w785s-version>summary{grid-template-columns:20px minmax(0,1fr) auto 20px;gap:6px}.w785s-version>summary .w785s-v-id{display:none}.w785s-file-entry>summary{grid-template-columns:18px minmax(0,1fr) 70px 75px 16px}.w785s-file-entry>summary .w785s-file-source{display:none}.w785s-version-body{padding:10px}}
+@media(max-width:520px){.w785s-version>summary .w785s-v-status{font-size:11px;padding:4px}.w785s-file-entry>summary{grid-template-columns:18px minmax(0,1fr) 52px 60px 12px;gap:4px;font-size:12px}.w785s-file-body{padding:6px}}
+
+/* 05G6: compact sample/QAQC detail table to fit one desktop page without horizontal scroll. */
+@media(min-width:1000px){
+ .w785s-result-table{width:100%;min-width:0;table-layout:fixed;font-size:12px}
+ .w785s-result-table th,.w785s-result-table td{padding:7px 4px;white-space:normal;overflow-wrap:anywhere;word-break:normal}
+ .w785s-result-table .w785s-row-result,.w785s-result-table .w785s-cell-state{white-space:normal}
+ .w785s-result-table th:first-child,.w785s-result-table td:first-child{min-width:0;width:4%;max-width:none;text-align:center}
+ .w785s-result-table th:nth-child(2){width:4%}
+ .w785s-result-table th:nth-child(3){width:15%}
+ .w785s-result-table th:nth-child(4){width:8%}
+ .w785s-result-table th:nth-child(5){width:6%}
+ .w785s-result-table th:nth-child(6){width:7%}
+ .w785s-result-table th:nth-child(7){width:8%}
+ .w785s-result-table th:nth-child(8){width:9%}
+ .w785s-result-table th:nth-child(9){width:9%}
+ .w785s-result-table th:nth-child(10){width:7%}
+ .w785s-result-table th:nth-child(11){width:7%}
+ .w785s-result-table th:nth-child(12){width:8%}
+ .w785s-result-table th:nth-child(13){width:8%}
+ .w785s-result-table input[type=checkbox]{width:16px;height:16px;vertical-align:middle}
+ .w785s-file-body .w785s-scroll:has(.w785s-result-table){overflow-x:hidden}
+}
+
+#w785s-upload[hidden],#w785s-history[hidden]{display:none!important}
+</style>
+<div class="w785s-page">
+  <header class="w785s-head"><div><h1>W785｜VOC 樣品批次匯入</h1>
+    <p class="w785s-help">Agilent GC/MS · 一檔一倍數 · 相同樣品可保存多組倍數及完整化合物資料</p></div>
+    <div class="w785s-actions"><a class="eacs-button eacs-button-secondary" href="{{ url_for('w785_calibration_bp.index') }}">檢量線庫</a>
+    <a class="eacs-button eacs-button-secondary" href="{{ url_for('basic_info') }}">返回分析基本資料</a></div></header>
+  <div class="w785s-note"><strong>試算草稿，尚未核定。</strong> 此頁只保存原始 R.T.、Area、英文名稱、稀釋倍數及來源檔，不執行正式濃度選用、QA/QC 放行或 LIMS 匯出。對照與正式判定仍待後續階段。</div>
+  {% with messages = get_flashed_messages(with_categories=true) %}{% for category,message in messages %}
+    <div class="w785s-status" role="status">{{ message }}</div>
+  {% endfor %}{% endwith %}
+  <div class="w785s-layout">
+    {% set nav_cal_id = (batch.calibration_id if batch and batch.calibration_id else (selected_calibration_id if selected_calibration_id is defined and selected_calibration_id else session.get('w785_selected_calibration_id'))) %}
+    <nav class="w785s-nav" aria-label="W785 功能導覽">
+      <details open><summary class="w785s-group-title">1. 檢量線</summary>
+        <a href="{{ url_for('w785_calibration_bp.detail', calibration_id=nav_cal_id) if nav_cal_id else url_for('w785_calibration_bp.index') }}#w785-overview">1-1　檢量線概要</a>
+        <a href="{{ url_for('w785_calibration_bp.detail', calibration_id=nav_cal_id) if nav_cal_id else url_for('w785_calibration_bp.index') }}#w785-rf">1-2　檢量線 RF</a>
+        <a href="{{ url_for('w785_calibration_bp.detail', calibration_id=nav_cal_id) if nav_cal_id else url_for('w785_calibration_bp.index') }}#w785-rt">1-3　檢量線 R.T.</a>
+        <a href="{{ url_for('w785_calibration_bp.detail', calibration_id=nav_cal_id) if nav_cal_id else url_for('w785_calibration_bp.index') }}#w785-icv">1-4　檢量線確認</a>
+      </details>
+      <details open><summary class="w785s-group-title">2. 樣品及 QAQC</summary>
+        <a href="{{ url_for('w785_calibration_bp.samples_index') }}#w785s-upload" data-w785s-nav="upload" class="{{ 'active' if not batch else '' }}">2-1　樣品匯入</a>
+        <a href="{{ url_for('w785_calibration_bp.samples_index') }}#w785s-history" data-w785s-nav="history" class="{{ 'active' if batch else '' }}">2-2　樣品批次</a>
+      </details>
+    </nav>
+    <main style="min-width:0">
+      <section class="w785s-card"><h2>分析基本資料</h2><div class="w785s-grid">
+      <div class="w785s-meta"><small>設備編號</small><strong>{{ instrument.instrument_id }}</strong></div>
+      <div class="w785s-meta"><small>儀器型號</small><strong>{{ instrument.instrument_model }}</strong></div>
+      <div class="w785s-meta"><small>批次狀態</small><strong><span class="w785s-tag">僅原始資料草稿</span></strong></div>
+      </div></section>
+      {% if not batch %}
+      <section class="w785s-card" id="w785s-upload"><h2>新增樣品批次</h2>
+       <p class="w785s-help">先選擇本儀器已匯入的檢量線，再上傳多份檔案。儀器只能從「分析基本資料」選擇；檢量線即使仍待核定，也僅能建立測試草稿。</p>
+       <form action="{{ url_for('w785_calibration_bp.samples_import') }}" method="post" enctype="multipart/form-data" id="w785s-import-form">
+       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+       <input type="hidden" name="file_factors_json" id="w785s-factors-json" value="">
+       <div class="w785s-grid">
+         <label class="w785s-field">批次名稱<input class="w785s-input" name="batch_label" maxlength="100" placeholder="例如：1151123 VOC 批次"></label>
+         <label class="w785s-field" style="grid-column:span 2">選擇檢量線
+           <select class="w785s-input" name="calibration_id" required>
+             <option value="">請選擇本儀器檢量線</option>
+             {% for c in calibrations %}<option value="{{ c.calibration_id }}" {% if c.calibration_id == selected_calibration_id %}selected{% endif %}>{{ w785_cal_label(c) }}｜{{ {'IMPORTED_UNVERIFIED':'待核定','CALCULATED_UNAPPROVED':'已計算待核定','VERIFIED':'已核定'}.get(c.status, c.status) }}</option>{% endfor %}
+           </select>
+         </label>
+       </div>
+       <label class="w785s-field">Agilent 樣品／品管檔案（多選，一次最多 100 份）
+         <input class="w785s-input" id="w785s-files" type="file" accept=".xls,.txt" name="sample_files" multiple required>
+       </label>
+       <div class="w785s-status">選檔後，系統會從每個 Agilent Sample ID 讀取 `*10` 等倍數供你確認。每個檔案只設定一次倍數，所有化合物原始資料都會保留。</div>
+       <div class="w785s-scroll"><table class="w785s-table"><thead><tr><th>原始檔名</th><th>稀釋倍數</th><th>說明</th></tr></thead>
+          <tbody id="w785s-file-rows"><tr><td colspan="3" class="w785s-small">請先選擇檔案。</td></tr></tbody></table></div>
+       <p class="w785s-help">如檔案內明確記載 `*10`，建議維持 10 倍；若人工修改，將標記為「人工覆寫」供日後追溯。</p>
+       <button class="eacs-button eacs-button-primary" type="submit" id="w785s-submit">匯入並儲存批次草稿</button>
+       </form>
+      </section>
+      <section class="w785s-card" id="w785s-history"><h2>已保存樣品批次</h2><div class="w785s-scroll"><table class="w785s-table"><thead><tr><th>建立時間（台灣）</th><th>批次名稱</th><th>狀態</th><th>檢量線 ID</th><th>操作</th></tr></thead><tbody>
+        {% for b in batches %}<tr><td data-w785-utc="{{ (b.created_at|string).split('.')[0]|replace(' ','T') }}">{{ (b.created_at|string).split('.')[0] }}</td><td>{{ b.batch_label }}</td><td><span class="w785s-tag" title="原始狀態：{{ b.status }}">{{ {'RAW_CAPTURE_UNVERIFIED':'原始資料已匯入（未核定）','IMPORTED_UNVERIFIED':'已匯入（待核定）','CALCULATED_UNAPPROVED':'已計算（待核定）','VERIFIED':'已核定'}.get(b.status, b.status) }}</span></td><td class="w785s-small w785s-break">{{ w785_cal_label_from_id(b.calibration_id) }}</td><td><div class="w785s-ops"><a class="eacs-button eacs-button-secondary" href="{{ url_for('w785_calibration_bp.samples_detail',batch_id=b.batch_id) }}">檢視</a>
+        {% if b.status == 'RAW_CAPTURE_UNVERIFIED' %}
+        <form method="post" action="{{ url_for('w785_calibration_bp.samples_delete',batch_id=b.batch_id) }}" onsubmit="return confirmW785BatchDelete(this);">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="confirm_batch_id" value="{{ b.batch_id }}">
+          <button class="eacs-button w785s-delete" type="submit" data-batch-label="{{ b.batch_label }}" data-batch-id="{{ b.batch_id }}">刪除</button>
+        </form>{% endif %}</div></td></tr>
+        {% else %}<tr><td colspan="5" class="w785s-small">尚未保存樣品批次。</td></tr>{% endfor %}
+      </tbody></table></div></section>
+      {% else %}
+      <section class="w785s-card" id="w785s-batch"><div class="w785s-head"><h2>批次明細｜{{ batch.batch_label }}</h2>
+        {% if batch.status == 'RAW_CAPTURE_UNVERIFIED' %}
+        <form method="post" action="{{ url_for('w785_calibration_bp.samples_delete',batch_id=batch.batch_id) }}" onsubmit="return confirmW785BatchDelete(this);">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="confirm_batch_id" value="{{ batch.batch_id }}">
+          <button type="submit" class="eacs-button w785s-delete" data-batch-label="{{ batch.batch_label }}" data-batch-id="{{ batch.batch_id }}">刪除此測試批次</button>
+        </form>{% endif %}</div><div class="w785s-grid">
+        <div class="w785s-meta"><small>批次編號</small><strong class="w785s-break">{{ batch.batch_id }}</strong></div>
+        <div class="w785s-meta"><small>檢量線版本</small><strong class="w785s-break">{{ w785_cal_label_from_id(batch.calibration_id) }}</strong></div>
+        <div class="w785s-meta"><small>原始檔案數</small><strong>{{ batch.files|length }} 份</strong></div>
+      </div><p class="w785s-help" style="margin-top:12px">同一原樣不同稀釋倍數按原樣編號分組；DUP、MS、MSD 保留各自角色和倍數，不自動合併或選取化合物。</p>
+      {% for g in batch.groups %}
+      <details class="w785s-card" style="background:#fafcfe" {% if loop.first %}open{% endif %}>
+        <summary style="cursor:pointer;font-weight:700">{{ g.base_sample_id }}　— {{ g.files|length }} 份量測</summary>
+        <div class="w785s-scroll" style="margin-top:12px"><table class="w785s-table"><thead><tr><th>Agilent Sample ID</th><th>角色</th><th>稀釋倍數</th><th>原始檔名</th><th>化合物數</th><th>來源</th></tr></thead>
+        <tbody>{% for f in g.files %}<tr><td>{{ f.source_sample_id }}</td><td>{{ f.role }}</td><td><strong>{{ f.dilution_factor }} 倍</strong></td><td>{{ f.filename }}</td><td>{{ f.peak_count }}</td><td>{{ f.factor_source }}</td></tr>{% endfor %}</tbody></table></div>
+        {% for f in g.files %}<details class="w785s-card" style="margin:10px 0;padding:10px"><summary style="cursor:pointer">{{ f.filename }}｜{{ f.role }}｜{{ f.dilution_factor }} 倍｜查看全部 {{ f.peak_count }} 項原始資料</summary>
+          <div class="w785s-peaks w785s-scroll" style="margin-top:10px"><table class="w785s-table"><thead><tr><th>Compound Name</th><th>R.T.（秒）</th><th>Area</th><th>Quant Ion</th></tr></thead><tbody>
+           {% for p in f.peaks %}<tr><td>{{ p.compound }}</td><td>{{ '%.3f'|format(p.rt_sec) if p.rt_sec is not none else '—' }}</td><td>{{ p.area }}</td><td>{{ p.quant_ion }}</td></tr>{% endfor %}
+          </tbody></table></div><p class="w785s-small w785s-break">原始檔 SHA-256：{{ f.sha256 }}</p></details>{% endfor %}
+      </details>{% endfor %}
+      <section class="w785s-card" id="w785s-trial" style="margin-top:16px;background:#f8fbfc">
+        <h2>Stage 05A｜樣品濃度與內標／擬似標準品試算</h2>
+        <div class="w785s-note">試算僅供驗證，不代表符合 W785 全部品管要求。保留每份檔案的全部化合物、稀釋倍數及計算結果；不進行 LIMS 勾稽或逐項選擇。最近 CCV 時間配對及正式 QC／MS／DUP 判定尚未啟用。</div>
+        {% if trial_options %}
+        <form method="post" action="{{ url_for('w785_calibration_bp.samples_calculate', batch_id=batch.batch_id) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <label class="w785s-field">選擇本批採用檢量線的 RF／R.T. 試算快照
+            <select class="w785s-input" name="calibration_snapshot_id" required>
+              {% for snap in trial_options %}
+              <option value="{{ snap.id }}">{{ (snap.created_at|string).split('.')[0] }}｜計算版本（待核定）</option>
+              {% endfor %}
+            </select>
+          </label>
+          <button class="eacs-button eacs-button-primary" type="submit">建立樣品試算版本（不核定）</button>
+        </form>
+        {% else %}
+        <p class="w785s-small">本批檢量線尚無 RF／R.T. 試算快照。請先返回檢量線庫完成試算並保存版本。</p>
+        {% endif %}
+        {% if trial_history %}
+        <div class="w785s-trial-heading">
+          <h3>已儲存的試算版本（{{ trial_history|length }}）</h3>
+          <div class="w785s-trial-tools">
+            <button class="w785s-trial-tool" type="button" onclick="setW785TrialsOpen(true)">全部展開</button>
+            <button class="w785s-trial-tool" type="button" onclick="setW785TrialsOpen(false)">全部收合</button>
+          </div>
+        </div>
+        <p class="w785s-help">預設收合；點擊版本可查看各檔案，再點擊單一樣品查看全部化合物計算結果。</p>
+        <div id="w785s-trial-list">
+        {% for history in trial_history %}
+        <details class="w785s-version">
+          <summary>
+            <span class="w785s-v-time" data-w785-utc="{{ history.created_at.strftime('%Y-%m-%dT%H:%M:%S') }}">{{ (history.created_at|string).split('.')[0] }} UTC</span>
+            
+            <span class="w785s-v-status" title="{{ history.status }}">未核定試算</span>
+            <span class="w785s-v-arrow" aria-hidden="true">展開</span>
+          </summary>
+          <div class="w785s-version-body">
+            <p class="w785s-help">{{ history.result.notice }}</p>
+            <div class="w785s-file-list">
+              <div class="w785s-file-head"><span></span><span>Agilent Sample ID</span><span>類型</span><span>倍數</span><span>原始檔名</span><span></span></div>
+              {% for file in history.result.files %}
+              <details class="w785s-file-entry">
+                <summary>
+                  <span class="w785s-file-name">{{ file.source_sample_id }}</span>
+                  <span class="w785s-file-role">{{ file.role }}</span>
+                  <span class="w785s-file-factor">{{ file.factor }} 倍</span>
+                  <span class="w785s-file-source">{{ file.filename }}</span>
+                  <span class="w785s-small" aria-hidden="true">明細</span>
+                </summary>
+                <div class="w785s-file-body">
+                  {% if file.role in ['CCV','CCC'] %}<p class="w785s-small">{{ file.role }} 單點查核：使用本檢量線快照與方法設定的 CCV 目標濃度，容許相對誤差 ±{{ file.check_error_limit_pct|default(25, true) }}%。分析前後及每 12 小時的涵蓋性尚未判定。</p>{% endif %}
+                  {% if file.role in ['BK','ICBK','CCBK'] %}<p class="w785s-small">空白依年度管制資料（Phyon_Control_年度.csv）的化合物 MDL × 方法設定倍率逐項比較；未建立英中／檢項對照或 MDL 缺漏者顯示待核對，未檢出（Area=0）只作 BK 暫符合試判，不視為定量零；正式品管仍需審核原始訊號、方法判定及 CCV 涵蓋。</p>{% endif %}
+                  <p class="w785s-small">內標 Area 對檢量線平均：{{ '%.2f%%'|format(file.is_area_cal_percent) if file.is_area_cal_percent is not none else '未評估' }}；{{ '符合' if file.is_area_cal_pass else ('不符合' if file.is_area_cal_pass is not none else '未評估') }}。最近 CCV 對照：未評估。</p>
+                  {# Stage05D: display-only translations; raw statuses remain unchanged in snapshots. #}
+                  {% set result_state_labels = {
+                    'TRIAL_ONLY': '試算', 'IS_PASS': '內標符合', 'IS_FAIL': '內標不符合',
+                    'SS_PASS': '擬似標準品符合', 'SS_FAIL': '擬似標準品不符合',
+                    'NON_DETECT': '未偵測', 'RT_OUT_OF_RANGE': '滯留時間不符合',
+                    'MISSING_IS_OR_RF': '缺少內標或 RF', 'MISSING': '缺少量測資料',
+                    'NOT_EVALUATED': '未評估', 'PASS': '符合', 'FAIL': '不符合',
+                    'CCV_POINT_PASS': '符合', 'CCV_POINT_FAIL': '查核不符合',
+                    'CCV_PENDING': '查核待確認', 'BK_MDL_PENDING': '待 MDL 對照',
+                    'BK_PASS': '<2MDL', 'BK_FAIL': '不符合（≥2MDL）',
+                    'BK_NONDETECT_REVIEW': '未偵測（待核對）',
+                    'BK_NONDETECT_PROVISIONAL': '未檢出（BK 暫符合）',
+                    'SAMPLE_BELOW_MDL': '<ND', 'SAMPLE_BELOW_QDL': '<QDL',
+                    'SAMPLE_ABOVE_QDL': '', 'SAMPLE_LIMIT_PENDING': '限值待確認'
+                  } %}
+                  {% set rt_state_labels = {'PASS':'符合', 'FAIL':'不符合',
+                    'NOT_DETECTED':'未偵測', 'NOT_EVALUATED':'未評估'} %}
+                  <p class="w785s-result-legend">僅 TARGET 測項可選擇出具；內標／擬似標準品照常保留在 QA/QC 明細中。樣品 MDL／QDL 依稀釋前測定溶液判定；異常項目若要勾選出具須填原因，且不代表核定。EXAMNO 由核定中文對照與當年度管制資料唯一配對；僅顯示 R.T. 大於 0 的檢出化合物，序號依可見明細重新連續編列。BK 顯示「&lt;2MDL」表示試算濃度低於 2 倍 MDL（嚴格小於）；此為試算判定，不等於正式品管核定。</p>
+                  <form method="post" action="{{ url_for('w785_calibration_bp.samples_report_select', batch_id=batch.batch_id) }}" class="w785s-selection-form">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <input type="hidden" name="result_id" value="{{ history.result_id }}">
+                    <input type="hidden" name="file_id" value="{{ file.file_id }}">
+                  <div class="w785s-scroll"><table class="w785s-table w785s-result-table"><thead><tr>
+                    <th scope="col">出具</th><th scope="col">序號</th><th>化合物（英文）</th><th>EXAMNO</th><th>角色</th><th>R.T.（min）</th><th>R.T. 判定</th><th>測定溶液（mg/L）</th><th>樣品濃度（mg/L）</th><th>SS 回收率</th><th>查核誤差</th><th>BK 上限（mg/L）</th><th>結果狀態</th>
+                  </tr></thead><tbody>
+                  {% set visible = namespace(n=0) %}
+                  {% for r in file.results %}
+                  {# Stage05G4: R.T.=0 is represented as None by the Stage04 importer.
+                     Hide absent/zero RT peaks ONLY in this visual detail table.
+                     Preserve complete snapshot, calculation and source data. #}
+                  {% set show_peak = (r.rt_min is defined and r.rt_min is not none and (r.rt_min|float) > 0) or (r.rt_sec is defined and r.rt_sec is not none and (r.rt_sec|float) > 0) %}
+                  {% if show_peak %}
+                  {% set visible.n = visible.n + 1 %}
+                  {% set state = (r.status or 'NOT_EVALUATED')|upper %}
+                  {% set rt_state = (r.rt_status or 'NOT_EVALUATED')|upper %}
+                  {% set state_class = 'w785s-state-bad' if state in ['IS_FAIL','SS_FAIL','RT_OUT_OF_RANGE','FAIL','MISSING_IS_OR_RF','MISSING','CCV_POINT_FAIL','BK_FAIL'] else ('w785s-state-ok' if state in ['IS_PASS','SS_PASS','PASS','CCV_POINT_PASS','BK_PASS','BK_NONDETECT_PROVISIONAL'] else ('w785s-state-warn' if state == 'NON_DETECT' else 'w785s-state-neutral')) %}
+                  <tr><td>{% if r.role == 'TARGET' %}<input type="hidden" name="visible" value="{{ r.report_selection_key }}"><input type="checkbox" name="selected" value="{{ r.report_selection_key }}" {% if r.report_selected %}checked{% endif %} aria-label="出具 {{ r.compound }}" title="{% if file.role != 'SAMPLE' %}QA/QC 預設納入紀錄{% elif r.concentration_class == 'BELOW_MDL' %}測定值低於 MDL，請審慎確認{% elif r.concentration_class == 'BELOW_QDL' %}測定值低於 QDL，請審慎確認{% elif r.concentration_class == 'LIMIT_PENDING' or not r.concentration_class %}限值不足或未完成判定{% else %}達 QDL{% endif %}">{% else %}<span aria-label="內標或擬似標準品不需選擇">—</span>{% endif %}</td><td>{{ '%02d'|format(visible.n) }}</td><td>{{ r.compound }}</td><td title="{{ r.linked_chinese_name|default('', true) }}">{{ r.examno|default('待對照' if r.role == 'TARGET' else '—', true) }}</td><td>{{ r.role }}</td>
+                    <td class="w785s-row-result">{{ '%.2f'|format(r.rt_min) if r.rt_min is defined and r.rt_min is not none else '—' }}</td>
+                    <td class="w785s-cell-state {{ 'w785s-state-ok' if rt_state == 'PASS' else ('w785s-state-bad' if rt_state == 'FAIL' else 'w785s-state-neutral') }}" title="原始代碼：{{ rt_state }}">{{ rt_state_labels.get(rt_state, rt_state) }}</td>
+                    <td class="w785s-row-result">{{ '%.6f'|format(r.original_solution_ug_l / 1000) if r.original_solution_ug_l is not none else '—' }}</td>
+                    <td class="w785s-row-result">{{ '%.6f'|format(r.concentration_ug_l / 1000) if r.concentration_ug_l is not none else '—' }}</td>
+                    <td>{{ '%.2f%%'|format(r.ss_recovery_pct) if r.ss_recovery_pct is not none else '—' }}</td>
+                    <td>{{ '%+.2f%%'|format(r.check_error_pct) if r.check_error_pct is defined and r.check_error_pct is not none else '—' }}</td>
+                    <td>{{ '%.6f'|format(r.blank_limit_ug_l / 1000) if r.blank_limit_ug_l is defined and r.blank_limit_ug_l is not none else '—' }}</td>
+                    <td class="w785s-cell-state {{ state_class }}" title="原始代碼：{{ state }}">{% if state == 'SAMPLE_BELOW_QDL' %}&lt;QDL{% else %}{{ result_state_labels.get(state, state) }}{% endif %}</td></tr>
+                  {% endif %}
+                  {% endfor %}
+                  {% if visible.n == 0 %}
+                  <tr><td colspan="13" class="w785s-small">本檔無 R.T. 大於 0 的檢出化合物。</td></tr>
+                  {% endif %}
+                  </tbody></table></div>
+                  {% if visible.n %}<div class="w785s-selection-actions" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:8px"><label>異常勾選原因 <input class="w785s-input" name="reason" maxlength="240" placeholder="例如：人工確認"></label><button class="eacs-button eacs-button-primary" type="submit">保存出具選擇</button><span class="w785s-small">僅儲存選擇，不改寫試算或直接匯出</span></div>{% endif %}
+                  </form>
+                </div>
+              </details>
+              {% endfor %}
+            </div>
+          </div>
+        </details>
+        {% endfor %}
+        </div>
+        {% endif %}
+      </section>
+      <a class="eacs-button eacs-button-secondary" href="{{ url_for('w785_calibration_bp.samples_index') }}">返回樣品批次</a>
+      </section>
+      {% endif %}
+    </main>
+  </div>
+</div>
+<script>
+(function(){
+  var upload=document.getElementById('w785s-upload');
+  var history=document.getElementById('w785s-history');
+  if(!upload||!history)return; // batch detail has its own independent view
+  var links=Array.prototype.slice.call(document.querySelectorAll('[data-w785s-nav]'));
+  function activate(name){
+    name=name==='history'?'history':'upload';
+    upload.hidden=name!=='upload'; history.hidden=name!=='history';
+    links.forEach(function(a){a.classList.toggle('active',a.getAttribute('data-w785s-nav')===name);});
+  }
+  links.forEach(function(a){a.addEventListener('click',function(e){
+    e.preventDefault(); var name=a.getAttribute('data-w785s-nav');
+    activate(name); if(window.history&&window.history.replaceState){window.history.replaceState(null,'','#w785s-'+name);}
+    window.scrollTo({top:0,behavior:'auto'});
+  });});
+  window.addEventListener('hashchange',function(){activate(location.hash==='#w785s-history'?'history':'upload');});
+  activate(location.hash==='#w785s-history'?'history':'upload');
+})();
+</script>
+<script>
+function setW785TrialsOpen(isOpen) {
+  document.querySelectorAll('#w785s-trial-list details').forEach(function(detail) {
+    detail.open = Boolean(isOpen);
+  });
+}
+function confirmW785BatchDelete(form) {
+  const button=form.querySelector('[data-batch-id]');
+  if(!button) return false;
+  const name=button.getAttribute('data-batch-label')||'未命名批次';
+  const id=button.getAttribute('data-batch-id')||'';
+  if(!window.confirm('確定要刪除未核定的樣品批次「'+name+'」？\n批次 ID：'+id+'\n將從清單隱藏；原始檔與計算稽核紀錄仍保留。')) return false;
+  button.disabled=true;
+  return true;
+}
+document.querySelectorAll('[data-w785-utc]').forEach(function(el) {
+  var raw=el.getAttribute('data-w785-utc');
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(raw)) return;
+  var dt=new Date(raw+'Z');
+  if (isNaN(dt.getTime())) return;
+  el.textContent=new Intl.DateTimeFormat('zh-TW', {
+    timeZone:'Asia/Taipei', year:'numeric', month:'2-digit', day:'2-digit',
+    hour:'2-digit', minute:'2-digit', second:'2-digit', hour12:false
+  }).format(dt);
+  el.title='台灣時間（UTC+8）；資料庫保留原始 UTC 時間';
+});
+</script>
+{% if not batch %}
+<script>
+(function(){
+  'use strict';
+  const fileInput=document.getElementById('w785s-files');
+  const rows=document.getElementById('w785s-file-rows');
+  const form=document.getElementById('w785s-import-form');
+  const target=document.getElementById('w785s-factors-json');
+  const escapeText=(value)=>String(value).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+  function makeRows(){
+    rows.innerHTML='';
+    Array.from(fileInput.files).forEach((f,i)=>{
+      const tr=document.createElement('tr');
+      const tdName=document.createElement('td');tdName.textContent=f.name;
+      const tdFactor=document.createElement('td');
+      const input=document.createElement('input');input.type='number';input.step='any';input.min='1';input.max='1000000';input.required=true;input.value='1';input.className='w785s-factor';input.setAttribute('aria-label',f.name+' 稀釋倍數');input.dataset.index=String(i);
+      tdFactor.appendChild(input);
+      const tdNote=document.createElement('td');tdNote.className='w785s-small';tdNote.textContent='如 Sample ID 包含 *10，請確認為 10 倍';
+      tr.append(tdName,tdFactor,tdNote);rows.appendChild(tr);
+      // Read only the small textual report header; never upload it to third-party services.
+      f.slice(0,2048).text().then(text=>{
+        const m=text.match(/^Sample ID:\s*;([^\r\n]+)/im);if(!m)return;
+        const id=m[1].trim();const factor=id.match(/\*(\d+(?:\.\d+)?)(?:MSD|DUP|MS)?$/i);
+        if(factor && input.dataset.index===String(i)){input.value=factor[1];tdNote.textContent='Sample ID：'+id;}
+        else{tdNote.textContent='Sample ID：'+id+'；請確認倍數';}
+      }).catch(()=>{});
+    });
+    if(!fileInput.files.length){rows.innerHTML='<tr><td colspan="3">請先選擇檔案。</td></tr>';}
+  }
+  fileInput.addEventListener('change',makeRows);
+  form.addEventListener('submit',function(event){
+    const all=Array.from(fileInput.files);const inputs=Array.from(rows.querySelectorAll('input.w785s-factor'));
+    if(!all.length||inputs.length!==all.length){event.preventDefault();alert('請先選擇檔案。');return;}
+    const data=[];for(let i=0;i<all.length;i++){
+      let value=Number(inputs[i].value);
+      if(!Number.isFinite(value)||value<1||value>1000000){event.preventDefault();alert('請確認每份檔案的稀釋倍數。');inputs[i].focus();return;}
+      data.push({filename:all[i].name,factor:inputs[i].value});
+    }
+    target.value=JSON.stringify(data);
+  });
+})();
+</script>
+{% endif %}
+{% endblock %}
