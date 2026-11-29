@@ -1,0 +1,454 @@
+{% extends "base.html" %}
+{% block title %}W785｜VOC 檢量線庫{% endblock %}
+{% block content %}
+{% macro w785_cal_label(c) -%}
+{{- ((c.calibrated_at|string)[:10] | replace('-', '')) ~ '-' ~ c.instrument_model -}}
+{%- endmacro %}
+<style>
+/* W785 Stage03B: self-contained presentation, no shared layout overrides. */
+.w785-page{width:100%;max-width:1580px;margin:0 auto;padding:4px 8px 28px;font-family:'Microsoft JhengHei','Noto Sans TC',sans-serif;color:var(--eacs-text,#283442)}
+.w785-page *{box-sizing:border-box}
+.w785-header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap;margin:8px 0 14px}
+.w785-header h1{font-size:25px;line-height:1.3;margin:0 0 6px;font-weight:700;color:var(--eacs-text,#24384a)}
+.w785-subtitle{font-size:13px;color:var(--eacs-text-muted,#657588);margin:0;line-height:1.7}
+.w785-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.w785-page .eacs-button{display:inline-flex;align-items:center;justify-content:center;gap:5px;text-decoration:none;white-space:normal;text-align:center;line-height:1.4;cursor:pointer}
+.w785-card{background:var(--eacs-surface,#fff);border:1px solid var(--eacs-border,#dce2e8);border-radius:10px;padding:18px 20px;margin:12px 0;min-width:0}
+.w785-section-header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 14px}
+.w785-section-title{font-size:18px;font-weight:700;margin:0;color:var(--eacs-text,#263848)}
+.w785-muted{font-size:13px;color:var(--eacs-text-muted,#607182);line-height:1.6;margin:3px 0 10px}
+.w785-note{border:1px solid #efdbac;background:#fff8e9;border-radius:8px;padding:12px 14px;line-height:1.6;font-size:13px;margin:10px 0}
+.w785-notice{border:1px solid #d4e3f2;background:#f5faff;border-radius:8px;padding:11px 14px;line-height:1.6;font-size:13px;margin:10px 0}
+.w785-error{border-color:#edc1c1;background:#fff4f4}
+.w785-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.w785-summary-item{border:1px solid var(--eacs-border,#e1e7ed);border-radius:8px;background:var(--eacs-bg,#fafbfd);padding:11px 13px;min-width:0}
+.w785-summary-item dt{font-size:12px;color:var(--eacs-text-muted,#607182);margin:0 0 6px}
+.w785-summary-item dd{margin:0;font-size:15px;font-weight:600;line-height:1.45;overflow-wrap:anywhere}
+.w785-tag{display:inline-block;font-size:12px;font-weight:600;padding:4px 9px;border-radius:6px;background:#fff4d9;color:#825600;border:1px solid #efdbac}
+.w785-scroll{width:100%;overflow-x:auto;border:1px solid var(--eacs-border,#dae2ea);border-radius:8px}
+.w785-table{width:100%;border-collapse:collapse;font-size:13px;line-height:1.45}
+.w785-table th{background:var(--eacs-bg,#f0f4f8);font-weight:700;text-align:left;color:var(--eacs-text,#2b4053);padding:10px 12px;border-bottom:1px solid var(--eacs-border,#d9e2ea);white-space:nowrap}
+.w785-table td{padding:10px 12px;border-bottom:1px solid var(--eacs-border,#e6ebef);vertical-align:middle}
+.w785-table tbody tr:last-child td{border-bottom:0}
+.w785-table tbody tr:nth-child(even){background:rgba(100,130,160,.035)}
+.w785-table tbody tr:hover{background:rgba(86,137,184,.065)}
+.w785-number{font-variant-numeric:tabular-nums;white-space:nowrap}
+.w785-small{font-size:12px;color:var(--eacs-text-muted,#64748b)}
+.w785-tech{margin-top:13px;border:1px solid var(--eacs-border,#dde4eb);border-radius:8px;padding:9px 12px;background:var(--eacs-bg,#fbfcfe)}
+.w785-tech summary{font-weight:600;font-size:13px;cursor:pointer;padding:3px 0}
+.w785-tech table{margin-top:10px}
+.w785-hash{font:11px/1.5 Consolas,monospace;overflow-wrap:anywhere;word-break:break-all}
+.w785-input{display:block;width:100%;min-height:39px;padding:8px 10px;border:1px solid var(--eacs-border,#cbd5df);border-radius:7px;background:#fff;font:inherit;color:inherit;margin:7px 0}
+.w785-field{font-size:13px;font-weight:600;display:block;margin:12px 0}
+.w785-field small{display:block;font-size:12px;font-weight:400;color:var(--eacs-text-muted,#657588);margin-top:4px}
+.w785-two-col{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.w785-version{border:1px solid var(--eacs-border,#dde4eb);border-radius:8px;margin:10px 0;overflow:hidden}
+.w785-version summary{display:flex;gap:8px;align-items:center;flex-wrap:wrap;cursor:pointer;background:var(--eacs-bg,#f5f7fa);font-weight:600;font-size:13px;padding:12px 14px}
+.w785-version summary::marker{color:#55758d}
+.w785-version-body{padding:13px}
+.w785-mini{display:flex;gap:12px;flex-wrap:wrap;margin:0 0 12px}
+.w785-mini span{padding:7px 10px;background:var(--eacs-bg,#f6f8fa);border:1px solid var(--eacs-border,#e0e6ed);border-radius:7px;font-size:12px}
+.w785-long{min-width:1240px}
+.w785-break{overflow-wrap:anywhere}
+.w785-empty{text-align:center!important;color:var(--eacs-text-muted,#64748b);padding:24px!important}
+.w785-footer-actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:16px}
+@media(max-width:900px){.w785-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.w785-two-col{grid-template-columns:1fr}.w785-page{padding:2px 0 20px}}
+@media(max-width:560px){.w785-summary{grid-template-columns:1fr}.w785-card{padding:14px}.w785-actions{justify-content:flex-start}.w785-header h1{font-size:21px}}
+
+
+/* Stage03C: local left feature tabs; do not alter global Phyon navigation. */
+.w785-workspace{display:grid;grid-template-columns:190px minmax(0,1fr);align-items:start;gap:20px}
+.w785-side-nav{position:sticky;top:16px;border:1px solid var(--eacs-border,#dce2e8);border-radius:10px;background:var(--eacs-surface,#fff);padding:12px;min-width:0}
+.w785-side-label{display:block;font-size:12px;font-weight:700;letter-spacing:.05em;color:var(--eacs-text-muted,#64748b);padding:5px 10px 11px}
+.w785-side-link{display:flex;align-items:center;gap:9px;padding:11px 12px;border-radius:8px;font-size:13px;font-weight:600;line-height:1.4;color:var(--eacs-text,#314255);text-decoration:none;border:1px solid transparent;margin:2px 0}
+.w785-side-link:hover,.w785-side-link:focus-visible{background:#eef5fc;color:#1d517b;text-decoration:none}
+.w785-side-link.is-current{background:#eaf2fb;border-color:#c9ddf1;color:#174d7e}
+.w785-side-link.is-future{color:#83909e;background:#f8fafc;cursor:default;font-weight:500}
+.w785-side-link.is-future:hover{background:#f8fafc;color:#83909e}
+.w785-side-index{width:21px;height:21px;flex:0 0 21px;display:inline-flex;align-items:center;justify-content:center;background:#e3edf7;border-radius:6px;font-size:11px;font-variant-numeric:tabular-nums}
+.w785-side-link.is-future .w785-side-index{background:#edf0f3}
+.w785-main-panel{min-width:0;width:100%}
+.w785-main-panel .w785-card:first-child{margin-top:0}
+.w785-side-divider{height:1px;background:var(--eacs-border,#dde4eb);margin:10px 3px}
+.w785-side-meta{font-size:11px;color:var(--eacs-text-muted,#718096);padding:6px 10px;line-height:1.55}
+.w785-anchor{scroll-margin-top:18px}
+@media(max-width:1020px){.w785-workspace{grid-template-columns:155px minmax(0,1fr);gap:12px}.w785-side-nav{padding:8px}.w785-side-link{padding:10px 8px}}
+@media(max-width:750px){.w785-workspace{grid-template-columns:minmax(0,1fr)}.w785-side-nav{position:static;display:flex;flex-wrap:wrap;align-items:center;gap:5px}.w785-side-label{width:100%;padding:2px 7px 4px}.w785-side-link{margin:0;padding:8px}.w785-side-divider,.w785-side-meta{display:none}}
+
+/* Stage03D: desktop full-width workspace, constrained to the right of the Phyon global sidebar. */
+@media (min-width:1100px) {
+  .w785-page {
+    width:calc(100vw - 230px);
+    max-width:1920px;
+    margin-left:50%;
+    transform:translateX(-50%);
+    padding:4px 2px 28px;
+  }
+  .w785-workspace {grid-template-columns:174px minmax(0,1fr);gap:12px}
+  .w785-card {padding:15px 16px}
+  .w785-version-body {padding:10px}
+}
+@media (min-width:1100px) and (max-width:1350px) {
+  .w785-page {width:calc(100vw - 215px)}
+  .w785-workspace {grid-template-columns:152px minmax(0,1fr);gap:10px}
+}
+/* Low-saturation slate / teal navigation matches the existing dark-blue Phyon sidebar. */
+.w785-side-nav {background:#eef5f6;border-color:#cbdce1;box-shadow:0 1px 2px rgba(22,54,73,.04)}
+.w785-nav-group {margin:0}
+.w785-nav-toggle {cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center;gap:4px;padding:9px 6px;font-size:13px;font-weight:700;color:#265365;user-select:none}
+.w785-nav-toggle::-webkit-details-marker {display:none}
+.w785-nav-toggle::before {content:'▸';color:#438091;font-size:14px;display:inline-block;transition:transform .12s}
+.w785-nav-group[open] .w785-nav-toggle::before {transform:rotate(90deg)}
+.w785-toggle-hint {margin-left:auto;font-weight:400;font-size:10px;color:#6b8b97}
+.w785-nav-links {padding-bottom:5px}
+.w785-side-link {padding:10px 8px;font-size:12px;color:#294c5a}
+.w785-side-link.is-current {background:#d8e9e9;border-color:#b6d5d8;color:#145b69}
+.w785-side-link:hover,.w785-side-link:focus-visible {background:#e0eeee;color:#145b69}
+.w785-side-index {background:#d4e4e7;color:#355e69}
+.w785-side-link.is-future {color:#748c94;background:#e7eff0}
+.w785-side-link.is-future:hover {color:#748c94;background:#e7eff0}
+.w785-nav-future .w785-nav-toggle {color:#687e89}
+/* The result table is allowed to use all available desktop width, rather than a fixed 1240px minimum. */
+.w785-results-table {width:100%;min-width:0;table-layout:fixed;font-size:12px}
+.w785-results-table th,.w785-results-table td {padding:8px 6px;white-space:normal;overflow-wrap:anywhere;line-height:1.45}
+.w785-results-table th {font-size:11px;vertical-align:middle}
+.w785-results-table td:first-child,.w785-results-table td:nth-child(3) {overflow-wrap:anywhere;word-break:normal}
+.w785-results-table .w785-number {white-space:normal}
+/* 05G6: nine compact columns; no forced desktop horizontal scrolling. */
+.w785-results-table th:nth-child(1){width:21%}
+.w785-results-table th:nth-child(2){width:7%}
+.w785-results-table th:nth-child(3){width:14%}
+.w785-results-table th:nth-child(4){width:9%}
+.w785-results-table th:nth-child(5){width:8%}
+.w785-results-table th:nth-child(6){width:8%}
+.w785-results-table th:nth-child(7){width:14%}
+.w785-results-table th:nth-child(8){width:10%}
+.w785-results-table th:nth-child(9){width:9%}
+@media(max-width:1200px){
+ .w785-results-table{min-width:0;table-layout:fixed}
+ .w785-results-table th,.w785-results-table td{overflow-wrap:anywhere;white-space:normal}
+}
+@media(max-width:750px) {
+ .w785-side-nav{position:static}
+ .w785-nav-links{display:flex;flex-wrap:wrap;gap:4px}
+ .w785-nav-group{width:100%}
+ .w785-side-link{margin:0}
+}
+
+/* Stage05G8: verify individual calibration points without page-wide horizontal scroll. */
+.w785-point-matrix{margin-top:12px;border:1px solid var(--eacs-border,#dae2ea);border-radius:8px;padding:10px 12px}
+.w785-point-matrix>summary{cursor:pointer;font-weight:650;color:#25576b}
+.w785-matrix-wrap{max-width:100%;overflow-x:auto}
+.w785-matrix-table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:11px;font-variant-numeric:tabular-nums}
+.w785-matrix-table th,.w785-matrix-table td{border-bottom:1px solid var(--eacs-border,#dce2e8);padding:6px 4px;text-align:right;vertical-align:middle;white-space:nowrap}
+.w785-matrix-table th:first-child{width:19%;white-space:normal;text-align:left;overflow-wrap:anywhere}
+.w785-matrix-table th:nth-child(2){width:8%;text-align:left}
+.w785-matrix-table td{font-size:11px}
+.w785-matrix-table thead th{text-align:center;background:var(--eacs-bg,#f5f7fa)}
+.w785-matrix-table tbody th[scope=rowgroup]{font-weight:650}
+.w785-matrix-table tbody th small{display:block;font-size:10px;color:#667984}
+.w785-matrix-table .w785-matrix-start>th,.w785-matrix-table .w785-matrix-start>td{border-top:2px solid #cbd8df}
+@media(max-width:950px){.w785-matrix-table{min-width:850px}}
+
+/* Stage05G9: real visible tab panels, single entry per scientific check. */
+.w785-tab-panel[hidden]{display:none!important}
+.w785-tab-panel{min-width:0}
+.w785-side-heading{font-size:14px;font-weight:750;margin:5px 5px 8px;color:#225269}
+.w785-side-subheading{font-size:12px;font-weight:650;margin:9px 6px 4px;color:#477787}
+.w785-nav-links{display:block}
+.w785-side-link[aria-current="page"]{background:#d8e9e9;border-color:#b6d5d8;color:#145b69}
+.w785-mini-tabs{display:flex;gap:7px;flex-wrap:wrap;margin:4px 0 13px}
+.w785-mini-tabs button{border:1px solid #b8d2d8;border-radius:6px;background:#f3f8f9;color:#245b6c;padding:7px 11px;cursor:pointer}
+.w785-version-header{display:flex;align-items:center;gap:10px;justify-content:space-between;flex-wrap:wrap}
+.w785-record{border:1px solid #dce5e9;border-radius:8px;padding:11px 12px;margin:10px 0}
+.w785-record>summary{cursor:pointer;font-size:13px;font-weight:650}
+.w785-record[open]>summary{margin-bottom:11px}
+.w785-result-table{width:100%;table-layout:fixed;font-size:12px}
+.w785-result-table th,.w785-result-table td{white-space:normal;overflow-wrap:anywhere;padding:8px 5px}
+.w785-matrix-table{min-width:830px}
+.w785-matrix-table th,.w785-matrix-table td{font-size:11px}
+.w785-section-kicker{font-size:12px;color:#607482;margin:7px 0 12px}
+.w785-icv-table{table-layout:auto;min-width:930px;font-size:12px}
+.w785-icv-table td,.w785-icv-table th{padding:8px 7px;white-space:nowrap}
+.w785-icv-table td:first-child{white-space:normal;min-width:135px}
+.w785-status-good{color:#137a57;font-weight:700}.w785-status-bad{color:#ba3838;font-weight:700}
+
+/* Stage05G9A: keep 1-1, 1-2 etc. on one line across desktop sizes. */
+.w785-workspace{grid-template-columns:228px minmax(0,1fr);gap:14px}
+.w785-side-nav{padding:10px}
+.w785-side-link{gap:9px;padding:10px 8px;font-size:12px;white-space:nowrap;flex-wrap:nowrap;overflow:hidden}
+.w785-side-index{flex:0 0 37px;width:37px;min-width:37px;height:25px;font-size:12px;white-space:nowrap;word-break:keep-all;overflow-wrap:normal}
+.w785-nav-toggle{white-space:nowrap;font-size:13px}
+.w785-history-entry{padding:0;overflow:hidden}
+.w785-history-entry>summary{padding:12px 14px;background:#f3f6f8;list-style:revert}
+.w785-history-entry[open]>summary{margin-bottom:0}
+.w785-history-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px 15px}
+.w785-history-actions .eacs-button{padding:7px 12px;font-size:12px}
+@media(min-width:1100px){.w785-workspace{grid-template-columns:228px minmax(0,1fr);gap:14px}}
+@media(min-width:1100px) and (max-width:1350px){.w785-workspace{grid-template-columns:218px minmax(0,1fr);gap:12px}}
+@media(min-width:751px) and (max-width:1099px){.w785-workspace{grid-template-columns:210px minmax(0,1fr);gap:12px}}
+@media(max-width:750px){.w785-side-link{overflow:visible}.w785-side-index{flex-basis:37px}}
+
+/* Stage05G9B: numeric row IDs and stable concentration header alignment. */
+.w785-matrix-table th.w785-matrix-ordinal,.w785-matrix-table td.w785-matrix-ordinal{width:42px!important;min-width:42px;max-width:42px;text-align:center!important;white-space:nowrap;font-variant-numeric:tabular-nums;font-weight:500}
+.w785-matrix-table thead tr:nth-child(2) th{text-align:right!important;vertical-align:bottom;line-height:1.4}
+.w785-matrix-table thead tr:nth-child(2) th:last-child{padding-right:6px}
+.w785-icv-table .w785-matrix-ordinal{width:45px;min-width:45px;text-align:center;white-space:nowrap}
+.w785-matrix-table th:first-child{width:auto}
+.w785-matrix-table th:nth-child(2){width:auto}
+.w785-matrix-table th:nth-child(3){text-align:left}
+
+/* 05G9C reconciled: fixed first columns, matching header/body grid. */
+.w785-matrix-table.w785-rf-matrix,.w785-matrix-table.w785-rt-matrix{table-layout:fixed;width:100%;min-width:960px}
+.w785-matrix-table.w785-rf-matrix th,.w785-matrix-table.w785-rt-matrix th{vertical-align:middle}
+.w785-rf-matrix .w785-matrix-name{white-space:normal!important;overflow-wrap:break-word;text-align:left!important}
+.w785-rf-matrix .w785-matrix-kind{white-space:nowrap!important;text-align:center!important}
+.w785-rf-matrix thead th{text-align:center!important}
+.w785-rt-matrix thead th{text-align:center!important}
+.w785-rt-matrix tbody td{text-align:center}
+.w785-rt-matrix tbody th{text-align:left}
+.w785-void-form{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px;padding:8px 0;border-top:1px solid #e2e8ef}
+.w785-void-form input[name=reason]{flex:1 1 240px;min-width:160px;max-width:530px;padding:7px;border:1px solid #c5d2db;border-radius:5px}
+.w785-void-form button{border:1px solid #be6c6c;color:#982c2c;background:white;padding:7px 11px;border-radius:5px;cursor:pointer}
+</style>
+<div class="w785-page">
+  <header class="w785-header">
+    <div>
+      <h1>W785｜VOC 檢量線庫</h1>
+      <p class="w785-subtitle">Agilent GC/MS · 多化合物檢量線管理 · RF／R.T.／ICV 分頁查核與計算歷程</p>
+    </div>
+    <div class="w785-actions">
+      <a class="eacs-button eacs-button-secondary" href="{{ url_for('w785_calibration_bp.index') }}">檢量線清單</a>
+      <a class="eacs-button eacs-button-secondary" href="{{ url_for('w785_calibration_bp.samples_index') }}">樣品批次匯入</a>
+      <a class="eacs-button eacs-button-secondary" href="{{ url_for('basic_info') }}">返回分析基本資料</a>
+    </div>
+  </header>
+
+  <div class="w785-note" role="status"><strong>檢量線目前僅供測試／待核定。</strong> 化合物主檔及內標對應尚未核定；RF、R.T.、ICV 試算結果不得作為正式放行依據。</div>
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% for category, message in messages %}
+    <div class="w785-notice{% if category in ['error','danger'] %} w785-error{% endif %}" role="status">{{ message }}</div>
+    {% endfor %}
+  {% endwith %}
+
+  <div class="w785-workspace" id="w785-workspace">
+    <nav class="w785-side-nav" aria-label="W785 功能導覽">
+      <details class="w785-nav-group" open>
+        <summary class="w785-nav-toggle">1. 檢量線</summary>
+        <div class="w785-nav-links">
+          {% if selected %}
+          <a class="w785-side-link" href="#w785-overview" data-w785-tab="overview" aria-current="page"><span class="w785-side-index">1-1</span>檢量線概要</a>
+          <a class="w785-side-link" href="#w785-rf" data-w785-tab="rf"><span class="w785-side-index">1-2</span>檢量線 RF</a>
+          <a class="w785-side-link" href="#w785-rt" data-w785-tab="rt"><span class="w785-side-index">1-3</span>檢量線 R.T.</a>
+          <a class="w785-side-link" href="#w785-icv" data-w785-tab="icv"><span class="w785-side-index">1-4</span>檢量線確認</a>
+          {% else %}
+          <a class="w785-side-link" href="#w785-overview" data-w785-tab="overview" aria-current="page"><span class="w785-side-index">1-1</span>檢量線概要</a>
+          {% endif %}
+        </div>
+      </details>
+      <div class="w785-side-divider"></div>
+      <details class="w785-nav-group" open>
+        <summary class="w785-nav-toggle">2. 樣品及 QAQC</summary>
+        <div class="w785-nav-links">
+          <a class="w785-side-link" href="{{ url_for('w785_calibration_bp.samples_index') }}#w785s-upload"><span class="w785-side-index">2-1</span>樣品匯入</a>
+          <a class="w785-side-link" href="{{ url_for('w785_calibration_bp.samples_index') }}#w785s-history"><span class="w785-side-index">2-2</span>樣品批次</a>
+        </div>
+      </details>
+    </nav>
+    <main class="w785-main-panel" aria-label="W785 工作內容">
+  {% if selected %}
+<div class="w785-tab-panel" id="w785-overview" data-w785-panel="overview">
+    <section class="w785-card w785-anchor" id="w785-overview" aria-labelledby="w785-overview-heading">
+      <div class="w785-section-header"><h2 class="w785-section-title" id="w785-overview-heading">檢量線基本資料</h2><span class="w785-tag" title="原始狀態：{{ selected.status }}">{{ {'IMPORTED_UNVERIFIED':'已匯入（待核定）','CALCULATED_UNAPPROVED':'已計算（待核定）','VERIFIED':'已核定'}.get(selected.status, selected.status) }}</span></div>
+      <dl class="w785-summary">
+        <div class="w785-summary-item"><dt>儀器設備編號</dt><dd>{{ selected.instrument_id }}</dd></div>
+        <div class="w785-summary-item"><dt>儀器型號</dt><dd>{{ selected.instrument_model }}</dd></div>
+        <div class="w785-summary-item"><dt>建線日期</dt><dd class="w785-number">{{ selected.calibrated_at }}</dd></div>
+        <div class="w785-summary-item"><dt>標準點數</dt><dd>{{ selected.payload.standards|length }} 點</dd></div>
+        <div class="w785-summary-item"><dt>化合物數</dt><dd>{{ selected.payload.compound_count }} 項</dd></div>
+        <div class="w785-summary-item"><dt>檢量線識別碼</dt><dd class="w785-small w785-break" title="內部追溯 ID：{{ selected.calibration_id }}">{{ w785_cal_label(selected) }}</dd></div>
+      </dl>
+      {% if session.get('w785_selected_calibration_id') == selected.calibration_id %}
+        <div class="w785-notice">此檢量線已選入目前工作階段的批次草稿；正式樣品分析尚未開放。</div>
+      {% endif %}
+    </section>
+
+    <section class="w785-card w785-anchor" id="w785-standards" aria-labelledby="w785-standards-heading">
+      <div class="w785-section-header"><h2 class="w785-section-title" id="w785-standards-heading">標準檔案</h2><span class="w785-small">原始檔與 SHA-256 已保留</span></div>
+      <p class="w785-muted">主要顯示標準濃度、樣品編號、原始檔名與分析時間；完整來源路徑及雜湊值可於下方展開。</p>
+      <div class="w785-scroll"><table class="w785-table">
+        <thead><tr><th>標準濃度（µg/L）</th><th>樣品編號</th><th>原始檔名</th><th>分析時間</th></tr></thead>
+        <tbody>{% for s in selected.payload.standards %}
+          <tr><td class="w785-number">{{ s.nominal_level_ug_l }}</td><td>{{ s.header['sample id'] }}</td><td>{{ s.filename }}</td><td>{{ s.header['acquire time'] }}</td></tr>
+        {% endfor %}</tbody>
+      </table></div>
+      {% if selected.payload.icv_reference %}<p class="w785-notice"><strong>ICV 第二來源檔：</strong>{{ selected.payload.icv_reference.filename }}（獨立保存，不計入標準點）</p>{% endif %}
+      <details class="w785-tech">
+        <summary>展開來源追溯資訊（儀器資料路徑、SHA-256）</summary>
+        <div class="w785-scroll"><table class="w785-table">
+          <thead><tr><th>原始檔名</th><th>Agilent 儀器資料路徑</th><th>SHA-256</th></tr></thead>
+          <tbody>{% for s in selected.payload.standards %}
+            <tr><td>{{ s.filename }}</td><td class="w785-break">{{ s.header['data file'] }}</td><td class="w785-hash">{{ s.sha256 }}</td></tr>
+          {% endfor %}</tbody>
+        </table></div>
+      </details>
+    </section>
+
+    <section class="w785-card w785-anchor" id="w785-calculate" aria-labelledby="w785-calc-heading">
+      <div class="w785-section-header"><h2 class="w785-section-title" id="w785-calc-heading">重新計算檢量線與確認資料</h2><span class="w785-tag">未核定</span></div>
+      <p class="w785-muted">標準濃度、IS／SS 添加量及 ICV 濃度讀取方法設定。Agilent R.T. 原始毫秒轉為秒計算，畫面以分鐘呈現。</p>
+      <form action="{{ url_for('w785_calibration_bp.calculate_calibration', calibration_id=selected.calibration_id) }}" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        {% if selected.payload.icv_reference %}<p class="w785-notice">ICV 標準濃度取自 <strong>Phyon_Method_Settings.csv</strong> 的 <code>ICV_SPIKE_CONC</code>（目前 10 µg/L），本頁不允許手動修改。</p>{% endif %}
+        <button type="submit" class="eacs-button eacs-button-primary">重新計算並保存版本</button>
+      </form>
+    </section>
+
+    <section class="w785-card">
+      <div class="w785-section-header"><h2 class="w785-section-title">計算版本資訊</h2><span class="w785-small">{{ snapshots|length }} 個版本</span></div>
+      <p class="w785-muted">各計算版本的 RF、R.T. 與 ICV 明細已分別移至 1-2、1-3、1-4；下方只保留版本來源，不重複顯示三張表。</p>
+      {% for s in snapshots %}
+      <details class="w785-record w785-history-entry" {% if loop.first %}open{% endif %}>
+        <summary>版本 {{ loop.index }}｜{{ (s.created_at|string)[:10] }}｜{{ {'CALCULATED_UNAPPROVED':'已計算（待核定）','IMPORTED_UNVERIFIED':'已匯入（待核定）'}.get(s.status,s.status) }}</summary>
+        <div class="w785-history-actions">
+          <span class="w785-small">查看此版本的逐點查核：</span>
+          <button type="button" class="eacs-button eacs-button-secondary" data-w785-jump="rf" data-w785-version="{{ loop.index0 }}">檢量線 RF</button>
+          <button type="button" class="eacs-button eacs-button-secondary" data-w785-jump="rt" data-w785-version="{{ loop.index0 }}">檢量線 R.T.</button>
+          <button type="button" class="eacs-button eacs-button-secondary" data-w785-jump="icv" data-w785-version="{{ loop.index0 }}">檢量線確認 ICV</button>
+        </div>
+        {% if s.status == 'CALCULATED_UNAPPROVED' %}
+        <form method="post" class="w785-void-form" action="{{ url_for('w785_calibration_bp.void_calculation_version', calibration_id=selected.calibration_id, snapshot_id=s.snapshot_id) }}" onsubmit="return confirm('確定作廢此版次？已有樣品試算引用的版本將拒絕作廢。');">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <label for="w785-void-{{ loop.index0 }}">作廢原因</label>
+          <input id="w785-void-{{ loop.index0 }}" name="reason" required minlength="4" maxlength="500" placeholder="請填寫作廢原因（至少四字）">
+          <button type="submit">刪除版次（保留紀錄）</button>
+        </form>
+        {% endif %}
+      </details>
+      {% else %}<p>尚無計算版本。</p>{% endfor %}
+    </section>
+</div>
+<section class="w785-card w785-tab-panel" id="w785-rf" data-w785-panel="rf" hidden>
+<div class="w785-section-header"><h2 class="w785-section-title">1-2 檢量線 RF — 濃度與 Area 逐點查核</h2></div>
+<p class="w785-section-kicker">每一 STD 欄為原始標準濃度；各化合物依序顯示原始 Area、對應內標 Area、逐點 RF（規整 3 位）。最後列出平均 RF 與 RSD。</p>
+{% for snapshot in snapshots %}<details class="w785-record" {% if loop.first %}open{% endif %}><summary>版本 {{ loop.index }}｜{{ (snapshot.created_at|string)[:10] }}（{{ snapshot.result.results|length }} 項）</summary>
+{% set result=snapshot.result %}
+{% if result.results and result.results[0].points %}
+<div class="w785-matrix-wrap"><table class="w785-matrix-table w785-rf-matrix"><colgroup><col style="width:42px"><col style="width:250px"><col style="width:64px">{% for p in result.results[0].points %}<col>{% endfor %}<col style="width:70px"><col style="width:65px"></colgroup>
+<thead><tr><th rowspan="2" class="w785-matrix-ordinal">編號</th><th rowspan="2" class="w785-matrix-name">化合物</th><th rowspan="2" class="w785-matrix-kind">項目</th>{% for p in result.results[0].points %}<th>STD{{ loop.index }}</th>{% endfor %}<th rowspan="2">平均 RF</th><th rowspan="2">RSD %</th></tr>
+<tr>{% for p in result.results[0].points %}<th>{{ '%.6f'|format(p.nominal_ug_l / 1000.0) }}<br>mg/L</th>{% endfor %}</tr></thead>
+<tbody>{% for r in result.results %}
+<tr class="w785-matrix-start"><td rowspan="{{ 1 if r.role=='IS' else 3 }}" class="w785-matrix-ordinal">{{ loop.index0 }}</td><th rowspan="{{ 1 if r.role=='IS' else 3 }}" scope="rowgroup" title="{{ r.chinese_name|default('',true) }}">{{ r.compound }}<small>{{ r.role }}</small></th><th class="w785-matrix-kind">Area</th>{% for p in r.points %}<td>{{ p.area if p.area is not none else '—' }}</td>{% endfor %}<td rowspan="{{ 1 if r.role=='IS' else 3 }}">{{ '%.3f'|format(r.rf_mean) if r.rf_mean is not none else '—' }}</td><td rowspan="{{ 1 if r.role=='IS' else 3 }}">{{ '%.2f'|format(r.rf_rsd_pct) if r.rf_rsd_pct is not none else '—' }}</td></tr>
+{% if r.role!='IS' %}<tr><th class="w785-matrix-kind">IS Area</th>{% for p in r.points %}<td>{{ p.internal_standard_area if p.internal_standard_area is not none else '—' }}</td>{% endfor %}</tr><tr><th class="w785-matrix-kind">RF</th>{% for p in r.points %}<td>{{ '%.3f'|format(p.rf) if p.rf is not none else '—' }}</td>{% endfor %}</tr>{% endif %}
+{% endfor %}</tbody></table></div>
+{% else %}<p class="w785-muted">此歷史快照未保留逐點 Area；重新計算後可查核。</p>{% endif %}</details>{% else %}<p>尚無計算版本，先在概要重新計算。</p>{% endfor %}
+</section>
+<section class="w785-card w785-tab-panel" id="w785-rt" data-w785-panel="rt" hidden>
+<div class="w785-section-header"><h2 class="w785-section-title">1-3 檢量線 R.T.</h2></div>
+<p class="w785-section-kicker">各標準點 R.T. 及其平均值，均以分鐘顯示 2 位；判定採「規整後平均值 ±0.03 分鐘」。</p>
+{% for snapshot in snapshots %}<details class="w785-record" {% if loop.first %}open{% endif %}><summary>版本 {{ loop.index }}｜{{ (snapshot.created_at|string)[:10] }}</summary>
+{% set result=snapshot.result %}<div class="w785-matrix-wrap"><table class="w785-matrix-table w785-rt-matrix"><colgroup><col style="width:42px"><col style="width:245px">{% if result.results %}{% for p in result.results[0].points %}<col>{% endfor %}{% endif %}<col style="width:78px"><col style="width:78px"><col style="width:78px"></colgroup><thead><tr><th class="w785-matrix-ordinal">編號</th><th>化合物</th>{% if result.results %}{% for p in result.results[0].points %}<th>STD{{ loop.index }}</th>{% endfor %}{% endif %}<th>平均 RT</th><th>下限</th><th>上限</th></tr></thead><tbody>
+{% for r in result.results %}<tr><td class="w785-matrix-ordinal">{{ loop.index0 }}</td><th title="{{ r.chinese_name|default('',true) }}">{{ r.compound }}</th>{% for p in r.points %}<td>{{ '%.2f'|format(p.rt_sec/60.0) if p.rt_sec is not none else '—' }}</td>{% endfor %}<td>{{ r.rt_display_min }}</td><td>{{ '%.2f'|format(r.rt_fixed_min[0]) }}</td><td>{{ '%.2f'|format(r.rt_fixed_min[1]) }}</td></tr>{% endfor %}
+</tbody></table></div></details>{% else %}<p>尚無計算版本。</p>{% endfor %}
+</section>
+<section class="w785-card w785-tab-panel" id="w785-icv" data-w785-panel="icv" hidden>
+<div class="w785-section-header"><h2 class="w785-section-title">1-4 檢量線確認（ICV）</h2></div>
+<p class="w785-section-kicker">ICV 第二來源標準品：感應值 Area、內標 Area、R.T.、計算濃度及相對誤差。濃度用 mg/L；誤差顯示 2 位。ICV 以 RF 相對誤差 ±20% 判定，並另外顯示 R.T. 與計算濃度供查核。</p>
+{% for snapshot in snapshots %}<details class="w785-record" {% if loop.first %}open{% endif %}><summary>版本 {{ loop.index }}｜{{ (snapshot.created_at|string)[:10] }}｜ICV 標準 {{ '%.6f'|format(snapshot.result.icv_nominal_ug_l/1000.0) if snapshot.result.icv_nominal_ug_l is not none else '未提供' }} mg/L</summary>
+{% set result=snapshot.result %}<div class="w785-scroll"><table class="w785-table w785-icv-table"><thead><tr><th class="w785-matrix-ordinal">編號</th><th>化合物</th><th>類型</th><th>Area</th><th>IS Area</th><th>R.T. min</th><th>R.T. 判定</th><th>計算濃度 mg/L</th><th>濃度誤差 %</th><th>RF 誤差 %</th><th>ICV 判定</th></tr></thead><tbody>
+{% for r in result.results %}{% set q=r.icv %}<tr><td class="w785-matrix-ordinal">{{ loop.index0 }}</td><td>{{ r.compound }}</td><td>{{ r.role }}</td>
+<td>{{ q.area if q and q.area is defined else '舊版未存' }}</td>
+<td>{{ q.internal_standard_area if q and q.internal_standard_area is defined and q.internal_standard_area is not none else '—' }}</td>
+<td>{{ q.rt_display_min if q and q.rt_display_min is defined else ('%.2f'|format(q.rt_sec/60.0) if q and q.rt_sec is defined else '—') }}</td>
+<td>{% if q and q.rt_in_fixed is defined %}<span class="{{ 'w785-status-good' if q.rt_in_fixed else 'w785-status-bad' }}">{{ '符合' if q.rt_in_fixed else '不符合' }}</span>{% else %}—{% endif %}</td>
+<td>{{ '%.6f'|format(q.calculated_concentration_mg_l) if q and q.calculated_concentration_mg_l is defined and q.calculated_concentration_mg_l is not none else '—' }}</td>
+<td>{{ '%.2f'|format(q.concentration_relative_error_pct) if q and q.concentration_relative_error_pct is defined and q.concentration_relative_error_pct is not none else '—' }}</td>
+<td>{{ '%.2f'|format(q.relative_error_pct) if q and q.relative_error_pct is defined else '—' }}</td>
+<td>{% if r.role == 'IS' %}內標查核{% elif q and q['pass'] is defined %}<span class="{{ 'w785-status-good' if q['pass'] else 'w785-status-bad' }}">{{ '符合（±20%）' if q['pass'] else '不符合（±20%）' }}</span>{% else %}未評估{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>
+{% if result.results and result.results[0].icv and result.results[0].icv.area is not defined %}<p class="w785-muted">舊版快照未儲存完整 ICV Area／換算濃度；請回到 1-1 重新計算建立新版本，舊資料不修改。</p>{% endif %}
+</details>{% else %}<p>尚無 ICV 計算版本。</p>{% endfor %}
+</section>
+  {% else %}
+    <section class="w785-card w785-anchor" id="w785-import" aria-labelledby="w785-import-heading">
+      <div class="w785-section-header"><h2 class="w785-section-title" id="w785-import-heading">建立檢量線原始資料</h2></div>
+      <dl class="w785-summary">
+        <div class="w785-summary-item"><dt>儀器設備編號</dt><dd>{{ instrument_id }}</dd></div>
+        <div class="w785-summary-item"><dt>儀器型號</dt><dd>{{ model }}</dd></div>
+        <div class="w785-summary-item"><dt>檢量線狀態</dt><dd><span class="w785-tag">匯入／待核定</span></dd></div>
+      </dl>
+      <p class="w785-muted" style="margin-top:12px">儀器由分析基本資料選定；本頁不提供更換儀器。每個 Agilent 報表對應一個標準點。</p>
+      <form action="{{ url_for('w785_calibration_bp.import_calibration') }}" method="post" enctype="multipart/form-data">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div class="w785-two-col">
+          <label class="w785-field">STD 標準檔（可一次多選）
+            <input class="w785-input" type="file" name="standards" accept=".xls,.txt" multiple required>
+            <small>檔案濃度由方法設定核對，標準點不足不得作正式檢量線。</small>
+          </label>
+          <label class="w785-field">ICV 第二來源標準檔（選填）
+            <input class="w785-input" type="file" name="icv" accept=".xls,.txt">
+            <small>ICV 與標準點獨立保存，不參與檢量線標準點計算。</small>
+          </label>
+        </div>
+        <button class="eacs-button eacs-button-primary" type="submit">解析並儲存檢量線</button>
+      </form>
+    </section>
+    <section class="w785-card w785-anchor" id="w785-list" aria-labelledby="w785-list-heading">
+      <div class="w785-section-header"><h2 class="w785-section-title" id="w785-list-heading">已保存檢量線</h2><span class="w785-small">僅顯示 {{ instrument_id }} 的資料</span></div>
+      <div class="w785-scroll"><table class="w785-table">
+        <thead><tr><th>建線日期</th><th>設備編號</th><th>儀器型號</th><th>狀態</th><th>操作</th></tr></thead>
+        <tbody>{% for c in calibrations %}
+          <tr><td class="w785-number" title="{{ c.calibrated_at }}">{{ w785_cal_label(c) }}</td><td>{{ c.instrument_id }}</td><td>{{ c.instrument_model }}</td><td><span class="w785-tag" title="原始狀態：{{ c.status }}">{{ {'IMPORTED_UNVERIFIED':'已匯入（待核定）','CALCULATED_UNAPPROVED':'已計算（待核定）','VERIFIED':'已核定'}.get(c.status, c.status) }}</span></td>
+            <td><a class="eacs-button eacs-button-secondary" href="{{ url_for('w785_calibration_bp.detail', calibration_id=c.calibration_id) }}">檢視／試算</a></td></tr>
+        {% else %}<tr><td colspan="5" class="w785-empty">此設備尚無已保存檢量線。</td></tr>{% endfor %}</tbody>
+      </table></div>
+    </section>
+  {% endif %}
+    </main>
+  </div>
+</div>
+<script>
+(function(){
+  var root=document.getElementById('w785-workspace'); if(!root) return;
+  var panels=Array.prototype.slice.call(root.querySelectorAll('[data-w785-panel]'));
+  var links=Array.prototype.slice.call(root.querySelectorAll('[data-w785-tab]'));
+  function display(tab){
+    if(!panels.some(function(p){return p.getAttribute('data-w785-panel')===tab;}))tab='overview';
+    panels.forEach(function(p){p.hidden=p.getAttribute('data-w785-panel')!==tab;});
+    links.forEach(function(a){
+      var active=a.getAttribute('data-w785-tab')===tab;
+      a.classList.toggle('is-current',active);
+      if(active){a.setAttribute('aria-current','page');}else{a.removeAttribute('aria-current');}
+    });
+    var activePanel=panels.filter(function(p){return p.getAttribute('data-w785-panel')===tab;})[0];
+    if(activePanel){activePanel.setAttribute('tabindex','-1');}
+  }
+  function fromHash(){return (location.hash||'').replace(/^#w785-/,'');}
+  links.forEach(function(a){a.addEventListener('click',function(e){
+    var tab=a.getAttribute('data-w785-tab');
+    if(!tab)return;
+    e.preventDefault();display(tab);
+    if(history.replaceState)history.replaceState(null,'','#w785-'+tab);
+    window.scrollTo({top:0,behavior:'auto'});
+  });});
+  root.querySelectorAll('[data-w785-jump]').forEach(function(button){
+    button.addEventListener('click',function(){
+      var tab=button.getAttribute('data-w785-jump');
+      var position=Number(button.getAttribute('data-w785-version'));
+      display(tab);
+      var target=panels.filter(function(p){return p.getAttribute('data-w785-panel')===tab;})[0];
+      if(target){
+        var versions=target.querySelectorAll('details.w785-record');
+        if(versions[position]){
+          versions.forEach(function(v,i){v.open=(i===position);});
+          versions[position].scrollIntoView({block:'start',behavior:'auto'});
+        }
+      }
+      if(history.replaceState)history.replaceState(null,'','#w785-'+tab);
+    });
+  });
+  window.addEventListener('hashchange',function(){display(fromHash());});
+  display(fromHash());
+})();
+</script>
+{% endblock %}
