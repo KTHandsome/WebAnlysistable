@@ -1,0 +1,61 @@
+{% extends 'base.html' %}
+{% block title %}儀器性能管制管理｜Phyon{% endblock %}
+{% block content %}
+<style>
+.perf3-page{max-width:1420px;margin:auto;padding:12px 14px 32px;font-family:'Microsoft JhengHei',sans-serif;color:#283847}
+.perf3-page *{box-sizing:border-box}.perf3-card{background:#fff;border:1px solid #d9e2e9;border-radius:9px;padding:17px;margin:14px 0}
+.perf3-page h1{font-size:23px;margin:8px 0}.perf3-page h2{font-size:17px;margin:0 0 12px}
+.perf3-meta{font-size:12px;color:#526476}.perf3-alert{border:1px solid #dfd0a3;background:#fff8df;padding:11px;border-radius:7px;margin:10px 0;line-height:1.6}
+.perf3-error{border-color:#d48a88;background:#fff1f1;color:#882e2e}.perf3-success{border-color:#a3d3c0;background:#eff9f3;color:#176345}
+.perf3-form{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px}
+.perf3-field{display:flex;flex-direction:column;gap:5px;font-size:13px;font-weight:600}.perf3-field input,.perf3-field textarea{font:inherit;width:100%;padding:9px;border:1px solid #b7cbd6;border-radius:6px}
+.perf3-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:13px}.perf3-button{background:#136e82;border:0;color:white;border-radius:6px;padding:9px 15px;cursor:pointer;font:inherit}.perf3-button.alt{background:white;border:1px solid #9fb8c4;color:#28596d}.perf3-button.publish{background:#14734d}
+.perf3-table-wrap{overflow-x:auto}.perf3-table{width:100%;border-collapse:collapse;font-size:13px}.perf3-table th,.perf3-table td{border-bottom:1px solid #dbe4e9;padding:9px;text-align:left}.perf3-table th{background:#edf4f7}.perf3-table tr:hover{background:#f5f9fb}
+.perf3-table a{color:#116c82;font-weight:650;text-decoration:none}.perf3-table .selected{background:#e7f4f6}.perf3-diff{padding:9px 0;border-bottom:1px solid #dce4e8}.perf3-diff:last-child{border:0}
+@media(max-width:850px){.perf3-form{grid-template-columns:1fr}.perf3-card{padding:12px}.perf3-page{padding:6px}}
+</style>
+<div class="perf3-page">
+  <h1>儀器性能管制管理</h1>
+  <p class="perf3-meta">從目前正式設定直接編輯，先建立草稿並預覽差異，再由管理員發布；不需手動整理整份 CSV。</p>
+  <p><a href="{{ url_for('basic_info') }}">返回分析基本資料</a>　|　<a href="/control-import">返回檢紀資料管理</a></p>
+  {% if message %}<div role="status" class="perf3-alert perf3-success">{{ message }}</div>{% endif %}
+  {% if done %}<div role="status" class="perf3-alert perf3-success">{{ done }}</div>{% endif %}
+  {% if error %}<div role="alert" class="perf3-alert perf3-error">{{ error }}</div>{% endif %}
+  <div class="perf3-card">
+    <h2>1. 選擇儀器與查核項目</h2>
+    <input id="perf3-filter" type="search" placeholder="搜尋儀器編號、查核項目、CONTROL_ID" style="width:100%;max-width:460px;padding:9px;border:1px solid #b8cbd4;border-radius:6px" aria-label="篩選管制項目">
+    <div class="perf3-table-wrap"><table class="perf3-table"><thead><tr><th>設備編號</th><th>項目</th><th>波長 nm</th><th>參考值</th><th>下限</th><th>上限</th><th>版本</th><th>操作</th></tr></thead>
+    <tbody>{% for r in rows %}<tr data-perf3-key="{{ (r.INSTRUMENT_ID ~ ' ' ~ r.MONITOR_ITEM ~ ' ' ~ r.CONTROL_ID)|lower }}" {% if selected and selected.CONTROL_ID == r.CONTROL_ID %}class="selected"{% endif %}>
+      <td>{{ r.INSTRUMENT_ID }}</td><td>{{ r.MONITOR_ITEM }}<small style="display:block;color:#6c7f89">{{ r.CONTROL_ID }}</small></td><td>{{ r.TARGET_WAVELENGTH_NM or '—' }}</td>
+      <td>{{ r.REFERENCE_VALUE or '—' }}</td><td>{{ r.LOWER_LIMIT or '—' }}</td><td>{{ r.UPPER_LIMIT or '—' }}</td><td>{{ r.CONTROL_VERSION }}</td>
+      <td><a href="{{ url_for('performance_control_import_bp.performance_editor', control_id=r.CONTROL_ID) }}">編輯</a></td></tr>{% endfor %}</tbody></table></div>
+  </div>
+  {% if selected %}<div class="perf3-card">
+    <h2>2. 編輯 {{ selected.CONTROL_ID }}</h2>
+    <p class="perf3-meta">{{ selected.INSTRUMENT_ID }}｜{{ selected.INSTRUMENT_MODEL }}｜{{ selected.MONITOR_ITEM }}｜{{ selected.PERFORMANCE_TYPE }}｜{{ selected.TARGET_WAVELENGTH_NM or '無指定波長' }} nm</p>
+    <form method="post" action="{{ url_for('performance_control_import_bp.performance_editor') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="action" value="stage"><input type="hidden" name="control_id" value="{{ selected.CONTROL_ID }}">
+      <div class="perf3-form">
+        {% for field, label in [('REFERENCE_VALUE','參考值'),('LOWER_LIMIT','管制下限'),('UPPER_LIMIT','管制上限'),('CONTROL_VERSION','管制版本')] %}
+        <label class="perf3-field">{{ label }}<input name="{{ field }}" value="{{ selected_values[field] }}" required {% if field != 'REFERENCE_VALUE' %}maxlength="50"{% endif %}></label>
+        {% endfor %}
+        <label class="perf3-field" style="grid-column:1/-1">設定說明／修正原因<textarea name="NOTES" maxlength="2000" rows="2">{{ selected_values.NOTES }}</textarea></label>
+      </div>
+      <div class="perf3-actions"><button type="submit" class="perf3-button">加入修改草稿</button><span class="perf3-meta">草稿不影響目前 ACTIVE 判定。</span></div>
+    </form>
+  </div>{% endif %}
+  <div class="perf3-card">
+    <h2>3. 確認差異與正式發布</h2>
+    {% if preview %}
+      {% for item in preview %}<div class="perf3-diff"><strong>{{ item.id }}</strong>
+        <ul>{% for k, old, new in item.changes %}<li><strong>{{ {'REFERENCE_VALUE':'參考值','LOWER_LIMIT':'下限','UPPER_LIMIT':'上限','CONTROL_VERSION':'版本','NOTES':'備註'}.get(k,k) }}</strong>：{{ old or '（空白）' }} → {{ new or '（空白）' }}</li>{% endfor %}</ul></div>{% endfor %}
+      <p class="perf3-meta">目前正式檔 SHA-256：{{ active_sha }}。按下發布才會建立新 ACTIVE 批次。</p>
+      <div class="perf3-actions">
+        <form method="post" action="{{ url_for('performance_control_import_bp.performance_editor') }}" onsubmit="return confirm('確定正式發布以上修改？系統將透過原有受控流程同步 CSV、JSONL 與 SQLite ACTIVE。');"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="action" value="publish"><button class="perf3-button publish" type="submit">正式發布修改</button></form>
+        <form method="post" action="{{ url_for('performance_control_import_bp.performance_editor') }}" onsubmit="return confirm('清除目前草稿？');"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="action" value="discard"><button class="perf3-button alt" type="submit">清除草稿</button></form>
+      </div>
+    {% else %}<p class="perf3-meta">尚無待發布的修改。可先選擇一筆項目編輯，逐筆加入同一份草稿後一起發布。</p>{% endif %}
+  </div>
+</div>
+<script>(function(){var f=document.getElementById('perf3-filter');if(!f)return;f.addEventListener('input',function(){var q=f.value.toLowerCase().trim();document.querySelectorAll('[data-perf3-key]').forEach(function(r){r.hidden=!!q&&r.getAttribute('data-perf3-key').indexOf(q)<0;});});})();</script>
+{% endblock %}

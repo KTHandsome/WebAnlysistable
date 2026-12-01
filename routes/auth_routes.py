@@ -176,7 +176,7 @@ def login():
 
                 else:
 
-                        
+
                     start_lims_web_session(user)
 
                     return redirect(
@@ -218,19 +218,15 @@ def dev_login():
 
     set_current_user(
         user_id="DEV",
-        employee_id="A100-33",
+        employee_id="S097-06",
         employee_name="測試人員",
-        group_id="04",
+        group_id="01",
         group_name="分析部",
         dept_no="C",
         dept_name="分析課",
         job_title="檢驗員",
-        permissions=[
-            "REVIEW_ANALYSIS",
-            "DELETE_ANALYSIS",
-            "VIEW_ANALYSIS_DELETE_HISTORY",
-            "MANAGE_PERFORMANCE_CONTROL"
-        ]      
+        # Local SQLite analyst test identity: build and submit, never review.
+        permissions=[]
     )
 
     return redirect(
@@ -238,6 +234,89 @@ def dev_login():
             "home"
         )
     )
+
+
+
+
+# Stage05H: local SQLite-only reviewer test identity.
+# The real LIMS login flow and the original DEV identity remain unchanged.
+@auth_bp.route("/dev-reviewer-login", methods=["GET", "POST"])
+def dev_reviewer_login():
+    if not is_dev_login_allowed():
+        abort(403)
+
+    if request.method == "GET":
+        token = secrets.token_urlsafe(32)
+        session["dev_reviewer_login_csrf"] = token
+        return render_template_string("""<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<title>W785 開發審核帳號</title></head><body>
+<h2>DEV_REVIEWER（限本機 SQLite 測試）</h2>
+<p>這個測試帳號僅有 REVIEW_ANALYSIS 權限，與 DEV 為不同登入身分。</p>
+<form method="post">
+<input type="hidden" name="csrf_token" value="{{ token }}">
+<button type="submit">登入 DEV_REVIEWER</button>
+</form></body></html>""", token=token)
+
+    expected = session.get("dev_reviewer_login_csrf")
+    supplied = request.form.get("csrf_token")
+    if not expected or not supplied or not secrets.compare_digest(
+        str(expected), str(supplied)
+    ):
+        abort(403)
+    session.clear()
+    set_current_user(
+        user_id="DEV_REVIEWER",
+        employee_id="DEV-REVIEWER",
+        employee_name="W785 測試審核員",
+        group_id="DEV_REVIEWER",
+        group_name="開發審核測試",
+        permissions=[
+            "REVIEW_ANALYSIS",
+            "DELETE_ANALYSIS",
+            "VIEW_ANALYSIS_DELETE_HISTORY",
+            "MANAGE_PERFORMANCE_CONTROL",
+        ],
+    )
+    return redirect(url_for("home"), code=303)
+
+
+# A second independent reviewer is needed when DEV_REVIEWER authors a version.
+# Same local-only SQLite guard as the original developer login.
+@auth_bp.route("/dev-reviewer2-login", methods=["GET", "POST"])
+def dev_reviewer2_login():
+    if not is_dev_login_allowed():
+        abort(403)
+
+    if request.method == "GET":
+        token = secrets.token_urlsafe(32)
+        session["dev_reviewer2_login_csrf"] = token
+        return render_template_string("""<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><title>W785 第二審核測試帳號</title></head><body>
+<h2>DEV_REVIEWER2（僅限本機 SQLite）</h2>
+<p>以獨立的測試審核員身分登入，不能核定自己建立的版本。</p>
+<form method="post"><input type="hidden" name="csrf_token" value="{{ token }}">
+<button type="submit">登入 DEV_REVIEWER2</button></form></body></html>""", token=token)
+
+    expected = session.get("dev_reviewer2_login_csrf")
+    supplied = request.form.get("csrf_token")
+    if not expected or not supplied or not secrets.compare_digest(str(expected), str(supplied)):
+        abort(403)
+    session.clear()
+    set_current_user(
+        user_id="DEV_REVIEWER2",
+        employee_id="DEV-REVIEWER2",
+        employee_name="W785 第二測試審核員",
+        group_id="DEV_REVIEWER2",
+        group_name="開發審核測試",
+        permissions=[
+            "REVIEW_ANALYSIS",
+            "DELETE_ANALYSIS",
+            "VIEW_ANALYSIS_DELETE_HISTORY",
+            "MANAGE_PERFORMANCE_CONTROL",
+        ],
+    )
+    return redirect(url_for("home"), code=303)
 
 
 @auth_bp.route("/logout")

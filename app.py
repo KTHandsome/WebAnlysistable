@@ -37,6 +37,7 @@ from parsers.icp5800_parser import parse_icp5800_pdf
 from analysis.icp_category_scope import scope_icp_import_category
 from uuid import uuid4
 from routes.control_import_routes import control_import_bp
+from routes.compound_map_import_routes import compound_map_import_bp
 from analysis.icp_workflow import (
     build_sample_candidate_groups,
     build_icp_candidate_selections,
@@ -350,6 +351,7 @@ app.add_url_rule(
 app.register_blueprint(analysis_record_bp)
 
 app.register_blueprint(control_import_bp)
+app.register_blueprint(compound_map_import_bp)
 
 app.register_blueprint(method_settings_import_bp)
 

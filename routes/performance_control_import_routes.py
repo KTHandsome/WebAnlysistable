@@ -759,3 +759,8 @@ def performance_control_import():
         active_page="control"
     )
 
+
+
+# Performance V3: modular management editor; existing import route is unchanged.
+from routes.performance_control_editor import register_performance_editor
+register_performance_editor(performance_control_import_bp)

@@ -2,7 +2,7 @@
 {% block title %}W785｜VOC 檢量線庫{% endblock %}
 {% block content %}
 {% macro w785_cal_label(c) -%}
-{{- ((c.calibrated_at|string)[:10] | replace('-', '')) ~ '-' ~ c.instrument_model -}}
+{{- (c.calibrated_at|string)[:16] ~ '｜' ~ c.instrument_model -}}
 {%- endmacro %}
 <style>
 /* W785 Stage03B: self-contained presentation, no shared layout overrides. */
@@ -19,7 +19,7 @@
 .w785-muted{font-size:13px;color:var(--eacs-text-muted,#607182);line-height:1.6;margin:3px 0 10px}
 .w785-note{border:1px solid #efdbac;background:#fff8e9;border-radius:8px;padding:12px 14px;line-height:1.6;font-size:13px;margin:10px 0}
 .w785-notice{border:1px solid #d4e3f2;background:#f5faff;border-radius:8px;padding:11px 14px;line-height:1.6;font-size:13px;margin:10px 0}
-.w785-error{border-color:#edc1c1;background:#fff4f4}
+.w785-error{border-color:#edc1c1;background:#fff4f4;color:#a11b27;font-weight:700}.w785-review{border:1px solid #c9d9e4;border-radius:8px;padding:12px;margin:10px 0;background:#fafcfe}.w785-review strong{color:#274960}.w785-review textarea{display:block;width:100%;min-height:60px;border:1px solid #bbcbd7;border-radius:6px;padding:8px}.w785-review button{margin-top:7px}.w785-review-warning{color:#9d2930;font-weight:650}
 .w785-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .w785-summary-item{border:1px solid var(--eacs-border,#e1e7ed);border-radius:8px;background:var(--eacs-bg,#fafbfd);padding:11px 13px;min-width:0}
 .w785-summary-item dt{font-size:12px;color:var(--eacs-text-muted,#607182);margin:0 0 6px}
@@ -210,12 +210,20 @@
 .w785-void-form{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px;padding:8px 0;border-top:1px solid #e2e8ef}
 .w785-void-form input[name=reason]{flex:1 1 240px;min-width:160px;max-width:530px;padding:7px;border:1px solid #c5d2db;border-radius:5px}
 .w785-void-form button{border:1px solid #be6c6c;color:#982c2c;background:white;padding:7px 11px;border-radius:5px;cursor:pointer}
+
+/* 05G9F: distinguish raw capture records from trial calculation versions. */
+.w785-cal-identity{font-weight:700;line-height:1.55}
+.w785-cal-meta{display:block;font-size:11px;color:#607587;overflow-wrap:anywhere;margin-top:3px}
+.w785-flow-note{background:#f0f7fa;border:1px solid #cadee8;border-radius:8px;padding:12px 14px;font-size:13px;line-height:1.7;margin:12px 0}
+.w785-step{display:inline-block;font-size:12px;font-weight:700;color:#255d6e;margin-right:9px}
+.w785-keep-together{white-space:nowrap}
+.w785-tag-approved{background:#e6f5ed;border-color:#b4dbc8;color:#216c4a}
 </style>
 <div class="w785-page">
   <header class="w785-header">
     <div>
       <h1>W785｜VOC 檢量線庫</h1>
-      <p class="w785-subtitle">Agilent GC/MS · 多化合物檢量線管理 · RF／R.T.／ICV 分頁查核與計算歷程</p>
+      <p class="w785-subtitle">Agilent GC/MS · 匯入標準資料 → 計算 RF／R.T.／ICV → 送審與核定</p>
     </div>
     <div class="w785-actions">
       <a class="eacs-button eacs-button-secondary" href="{{ url_for('w785_calibration_bp.index') }}">檢量線清單</a>
@@ -224,10 +232,10 @@
     </div>
   </header>
 
-  <div class="w785-note" role="status"><strong>檢量線目前僅供測試／待核定。</strong> 化合物主檔及內標對應尚未核定；RF、R.T.、ICV 試算結果不得作為正式放行依據。</div>
+  <div class="w785-notice" role="status">W785 開發測試環境：檢量線須完成審核，樣品正式放行功能尚未開放。</div>
   {% with messages = get_flashed_messages(with_categories=true) %}
     {% for category, message in messages %}
-    <div class="w785-notice{% if category in ['error','danger'] %} w785-error{% endif %}" role="status">{{ message }}</div>
+    <div class="w785-notice{% if category in ['error','danger','warning'] %} w785-error{% endif %}" role="status">{{ message }}</div>
     {% endfor %}
   {% endwith %}
 
@@ -257,16 +265,21 @@
     </nav>
     <main class="w785-main-panel" aria-label="W785 工作內容">
   {% if selected %}
+{% set current_record = snapshots[0] if snapshots else none %}
+{% set current_status = current_record.status if current_record else 'NOT_CALCULATED' %}
+{% set state_label = {'NOT_CALCULATED':'待計算','CALCULATED_UNAPPROVED':'已計算（待送審）','UNDER_REVIEW':'審核中','APPROVED':'已核定','REJECTED':'已退回','REVOCATION_PENDING':'撤銷審核中','REVOKED':'已撤銷核定'}.get(current_status,'狀態待確認') %}
 <div class="w785-tab-panel" id="w785-overview" data-w785-panel="overview">
+    <div class="w785-flow-note"><strong>目前開啟的檢量線：</strong>{{ w785_cal_label(selected) }}｜{{ selected.acquisition_mode }}<small class="w785-cal-meta">同一筆檢量線的計算與審核均在此畫面操作。</small></div>
     <section class="w785-card w785-anchor" id="w785-overview" aria-labelledby="w785-overview-heading">
-      <div class="w785-section-header"><h2 class="w785-section-title" id="w785-overview-heading">檢量線基本資料</h2><span class="w785-tag" title="原始狀態：{{ selected.status }}">{{ {'IMPORTED_UNVERIFIED':'已匯入（待核定）','CALCULATED_UNAPPROVED':'已計算（待核定）','VERIFIED':'已核定'}.get(selected.status, selected.status) }}</span></div>
+      <div class="w785-section-header"><h2 class="w785-section-title" id="w785-overview-heading">檢量線基本資料</h2><span class="w785-tag{% if current_status == 'APPROVED' %} w785-tag-approved{% endif %}">{{ state_label }}</span></div>
       <dl class="w785-summary">
         <div class="w785-summary-item"><dt>儀器設備編號</dt><dd>{{ selected.instrument_id }}</dd></div>
         <div class="w785-summary-item"><dt>儀器型號</dt><dd>{{ selected.instrument_model }}</dd></div>
+        <div class="w785-summary-item"><dt>採集模式</dt><dd>{{ selected.acquisition_mode }}</dd></div>
         <div class="w785-summary-item"><dt>建線日期</dt><dd class="w785-number">{{ selected.calibrated_at }}</dd></div>
         <div class="w785-summary-item"><dt>標準點數</dt><dd>{{ selected.payload.standards|length }} 點</dd></div>
         <div class="w785-summary-item"><dt>化合物數</dt><dd>{{ selected.payload.compound_count }} 項</dd></div>
-        <div class="w785-summary-item"><dt>檢量線識別碼</dt><dd class="w785-small w785-break" title="內部追溯 ID：{{ selected.calibration_id }}">{{ w785_cal_label(selected) }}</dd></div>
+
       </dl>
       {% if session.get('w785_selected_calibration_id') == selected.calibration_id %}
         <div class="w785-notice">此檢量線已選入目前工作階段的批次草稿；正式樣品分析尚未開放。</div>
@@ -274,8 +287,8 @@
     </section>
 
     <section class="w785-card w785-anchor" id="w785-standards" aria-labelledby="w785-standards-heading">
-      <div class="w785-section-header"><h2 class="w785-section-title" id="w785-standards-heading">標準檔案</h2><span class="w785-small">原始檔與 SHA-256 已保留</span></div>
-      <p class="w785-muted">主要顯示標準濃度、樣品編號、原始檔名與分析時間；完整來源路徑及雜湊值可於下方展開。</p>
+      <div class="w785-section-header"><h2 class="w785-section-title" id="w785-standards-heading">標準檔案</h2><span class="w785-small">原始資料完整保存</span></div>
+      <p class="w785-muted">顯示標準濃度、樣品編號與分析時間；來源追溯資訊由系統保存。</p>
       <div class="w785-scroll"><table class="w785-table">
         <thead><tr><th>標準濃度（µg/L）</th><th>樣品編號</th><th>原始檔名</th><th>分析時間</th></tr></thead>
         <tbody>{% for s in selected.payload.standards %}
@@ -283,83 +296,133 @@
         {% endfor %}</tbody>
       </table></div>
       {% if selected.payload.icv_reference %}<p class="w785-notice"><strong>ICV 第二來源檔：</strong>{{ selected.payload.icv_reference.filename }}（獨立保存，不計入標準點）</p>{% endif %}
-      <details class="w785-tech">
-        <summary>展開來源追溯資訊（儀器資料路徑、SHA-256）</summary>
-        <div class="w785-scroll"><table class="w785-table">
-          <thead><tr><th>原始檔名</th><th>Agilent 儀器資料路徑</th><th>SHA-256</th></tr></thead>
-          <tbody>{% for s in selected.payload.standards %}
-            <tr><td>{{ s.filename }}</td><td class="w785-break">{{ s.header['data file'] }}</td><td class="w785-hash">{{ s.sha256 }}</td></tr>
-          {% endfor %}</tbody>
-        </table></div>
-      </details>
+
     </section>
 
+    {# Only show calculation controls when the server has not locked this record.
+       Review and approval status are displayed once in the summary and review card. #}
+    {% if not rf_settings_locked %}
     <section class="w785-card w785-anchor" id="w785-calculate" aria-labelledby="w785-calc-heading">
-      <div class="w785-section-header"><h2 class="w785-section-title" id="w785-calc-heading">重新計算檢量線與確認資料</h2><span class="w785-tag">未核定</span></div>
-      <p class="w785-muted">標準濃度、IS／SS 添加量及 ICV 濃度讀取方法設定。Agilent R.T. 原始毫秒轉為秒計算，畫面以分鐘呈現。</p>
-      <form action="{{ url_for('w785_calibration_bp.calculate_calibration', calibration_id=selected.calibration_id) }}" method="post">
+      <div class="w785-section-header"><h2 class="w785-section-title" id="w785-calc-heading">{{ '計算檢量線' if not current_record else '重新計算檢量線' }}</h2></div>
+      <form method="post" action="{{ url_for('w785_calibration_bp.calculate_calibration', calibration_id=selected.calibration_id) }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        {% if selected.payload.icv_reference %}<p class="w785-notice">ICV 標準濃度取自 <strong>Phyon_Method_Settings.csv</strong> 的 <code>ICV_SPIKE_CONC</code>（目前 10 µg/L），本頁不允許手動修改。</p>{% endif %}
-        <button type="submit" class="eacs-button eacs-button-primary">重新計算並保存版本</button>
+        <button type="submit" class="eacs-button eacs-button-primary">{{ '計算並儲存' if not current_record else '重新計算並儲存' }}</button>
       </form>
+      {% if current_status in ('REJECTED', 'REVOKED') %}
+      <p class="w785-muted">{{ '檢量線已退回，重新計算後可再次送審。' if current_status == 'REJECTED' else '核定已撤銷，重新計算後可再次送審。' }}</p>
+      {% endif %}
     </section>
+    {% endif %}
 
     <section class="w785-card">
-      <div class="w785-section-header"><h2 class="w785-section-title">計算版本資訊</h2><span class="w785-small">{{ snapshots|length }} 個版本</span></div>
-      <p class="w785-muted">各計算版本的 RF、R.T. 與 ICV 明細已分別移至 1-2、1-3、1-4；下方只保留版本來源，不重複顯示三張表。</p>
+      <div class="w785-section-header"><h2 class="w785-section-title">計算與審核</h2></div>
+      <p class="w785-muted">RF、R.T.、ICV 的詳細計算結果可由左側分頁查看。</p>
       {% for s in snapshots %}
       <details class="w785-record w785-history-entry" {% if loop.first %}open{% endif %}>
-        <summary>版本 {{ loop.index }}｜{{ (s.created_at|string)[:10] }}｜{{ {'CALCULATED_UNAPPROVED':'已計算（待核定）','IMPORTED_UNVERIFIED':'已匯入（待核定）'}.get(s.status,s.status) }}</summary>
+        <summary>計算紀錄｜{{ (s.created_at|string)[:10] }}｜{{ {'CALCULATED_UNAPPROVED':'已計算（待送審）','UNDER_REVIEW':'審核中','APPROVED':'已核定','REJECTED':'已退回','REVOCATION_PENDING':'撤銷審核中','REVOKED':'已撤銷核定'}.get(s.status,s.status) }}</summary>
         <div class="w785-history-actions">
-          <span class="w785-small">查看此版本的逐點查核：</span>
+          <span class="w785-small">檢視目前計算結果：</span>
           <button type="button" class="eacs-button eacs-button-secondary" data-w785-jump="rf" data-w785-version="{{ loop.index0 }}">檢量線 RF</button>
           <button type="button" class="eacs-button eacs-button-secondary" data-w785-jump="rt" data-w785-version="{{ loop.index0 }}">檢量線 R.T.</button>
           <button type="button" class="eacs-button eacs-button-secondary" data-w785-jump="icv" data-w785-version="{{ loop.index0 }}">檢量線確認 ICV</button>
         </div>
-        {% if s.status == 'CALCULATED_UNAPPROVED' %}
-        <form method="post" class="w785-void-form" action="{{ url_for('w785_calibration_bp.void_calculation_version', calibration_id=selected.calibration_id, snapshot_id=s.snapshot_id) }}" onsubmit="return confirm('確定作廢此版次？已有樣品試算引用的版本將拒絕作廢。');">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-          <label for="w785-void-{{ loop.index0 }}">作廢原因</label>
-          <input id="w785-void-{{ loop.index0 }}" name="reason" required minlength="4" maxlength="500" placeholder="請填寫作廢原因（至少四字）">
-          <button type="submit">刪除版次（保留紀錄）</button>
-        </form>
-        {% endif %}
+        <div class="w785-review">
+          <strong>檢量線審核</strong>
+          <p class="w785-muted">計算人員：{{ s.created_by }}｜目前狀態：{{ s.status }}</p>
+          {% if s.review_readiness and not s.review_readiness.ready %}
+            <p class="w785-review-warning">核定前需排除 {{ s.review_readiness.count }} 項未符合條件：</p>
+            <ul>{% for issue in s.review_readiness.issues %}<li class="w785-small">{{ issue }}</li>{% endfor %}</ul>
+          {% elif s.review_readiness %}<p class="w785-status-good">品質檢查項目未發現阻擋條件；仍須審核人確認來源與紀錄。</p>{% endif %}
+          {% if s.status == 'CALCULATED_UNAPPROVED' and s.created_by == current_actor %}
+          <form method="post" action="{{ url_for('w785_calibration_bp.review_calibration_version',calibration_id=selected.calibration_id,snapshot_id=s.snapshot_id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="action" value="SUBMIT">
+            <button class="eacs-button eacs-button-primary" type="submit">送交檢量線審核</button>
+          </form>
+          {% elif s.status == 'UNDER_REVIEW' and reviewer_allowed and s.created_by != current_actor %}
+          <form method="post" action="{{ url_for('w785_calibration_bp.review_calibration_version',calibration_id=selected.calibration_id,snapshot_id=s.snapshot_id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="action" value="APPROVE">
+            <button class="eacs-button eacs-button-primary" type="submit" onclick="return confirm('核定此檢量線計算版本？核定後不可作廢或修改。')">核定檢量線</button>
+          </form>
+          <form method="post" action="{{ url_for('w785_calibration_bp.review_calibration_version',calibration_id=selected.calibration_id,snapshot_id=s.snapshot_id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="action" value="REJECT">
+            <label class="w785-field">退回原因（必填）<textarea name="reason" required minlength="4" maxlength="500"></textarea></label>
+            <button class="eacs-button eacs-button-secondary" type="submit">退回修正</button>
+          </form>
+          {% elif s.status == 'UNDER_REVIEW' %}
+          {% if s.created_by == current_actor %}
+          <p class="w785-review-warning">這個計算版本由目前登入帳號建立，不得自行核定或退回；請由其他具有審核權限的人員處理。</p>
+          {% elif not reviewer_allowed %}
+          <p class="w785-review-warning">目前帳號沒有 REVIEW_ANALYSIS 權限，無法執行核定或退回；請由授權審核員登入。</p>
+          {% endif %}
+          {% elif s.status == 'APPROVED' %}
+          <p class="w785-status-good">檢量線已核定並鎖定。若需修正，應先申請撤銷核定；原計算資料將保留稽核歷程。</p>
+          {% if s.created_by == current_actor or reviewer_allowed %}
+          <form method="post" action="{{ url_for('w785_calibration_bp.review_calibration_version',calibration_id=selected.calibration_id,snapshot_id=s.snapshot_id) }}" onsubmit="return confirm('確定提出撤銷核定申請？送出後此版本將暫停正式使用。');">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="action" value="REVOKE_REQUEST">
+            <label class="w785-field">撤銷原因（必填）<textarea name="reason" required minlength="4" maxlength="500" placeholder="請寫明錯誤、修正原因或需重新建線的依據"></textarea></label>
+            <button class="eacs-button eacs-button-secondary" type="submit">申請撤銷核定</button>
+          </form>
+          {% endif %}
+          {% elif s.status == 'REVOCATION_PENDING' %}
+          <p class="w785-review-warning">已提出撤銷核定申請，目前暫停正式使用。申請人：{{ s.revocation_requested_by or '待確認' }}。</p>
+          {% if reviewer_allowed %}
+          <form method="post" action="{{ url_for('w785_calibration_bp.review_calibration_version',calibration_id=selected.calibration_id,snapshot_id=s.snapshot_id) }}" onsubmit="return confirm('確定同意撤銷核定？如果有樣品試算引用，系統會拒絕。');">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="action" value="REVOKE_APPROVE">
+            <button class="eacs-button eacs-button-primary" type="submit">同意撤銷核定</button>
+          </form>
+          <form method="post" action="{{ url_for('w785_calibration_bp.review_calibration_version',calibration_id=selected.calibration_id,snapshot_id=s.snapshot_id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="action" value="REVOKE_REJECT">
+            <label class="w785-field">駁回原因（必填）<textarea name="reason" required minlength="4" maxlength="500"></textarea></label>
+            <button class="eacs-button eacs-button-secondary" type="submit">駁回撤銷申請</button>
+          </form>
+          {% endif %}
+          {% elif s.status == 'REVOKED' %}<p class="w785-review-warning">核定已撤銷，可於概要重新計算；原計算資料保留於稽核歷程。</p>
+          {% elif s.status == 'REJECTED' %}<p class="w785-review-warning">已退回，可於概要修正並重新計算；原計算資料保留於稽核歷程。</p>
+          {% endif %}
+        </div>
+
       </details>
-      {% else %}<p>尚無計算版本。</p>{% endfor %}
+      {% else %}<p class="w785-flow-note">這筆檢量線尚未計算，請在上方執行計算。</p>{% endfor %}
     </section>
+     <section class="w785-card"><h2 class="w785-section-title">送審／核定／退回歷程</h2>
+       <p class="w785-muted">每筆審核事件保留操作人員、時間及審核原因。</p>
+       <div class="w785-scroll"><table class="w785-table"><thead><tr><th>時間（UTC）</th><th>紀錄</th><th>動作</th><th>審核人</th><th>原因</th></tr></thead><tbody>
+       {% for ev in review_events %}<tr><td>{{ ev.created_at }}</td><td class="w785-hash">{{ ev.snapshot_id[:8] }}</td><td>{{ {'SUBMIT':'送審','APPROVE':'核定','REJECT':'退回','REVOKE_REQUEST':'申請撤銷核定','REVOKE_APPROVE':'同意撤銷核定','REVOKE_REJECT':'駁回撤銷申請'}.get(ev.event,ev.event) }}</td><td>{{ ev.actor_name }}（{{ ev.actor_id }}）</td><td>{{ ev.reason or '—' }}</td></tr>
+       {% else %}<tr><td colspan="5">尚無審核歷程。</td></tr>{% endfor %}
+       </tbody></table></div>
+     </section>
 </div>
 <section class="w785-card w785-tab-panel" id="w785-rf" data-w785-panel="rf" hidden>
 <div class="w785-section-header"><h2 class="w785-section-title">1-2 檢量線 RF — 濃度與 Area 逐點查核</h2></div>
-<p class="w785-section-kicker">每一 STD 欄為原始標準濃度；各化合物依序顯示原始 Area、對應內標 Area、逐點 RF（規整 3 位）。最後列出平均 RF 與 RSD。</p>
-{% for snapshot in snapshots %}<details class="w785-record" {% if loop.first %}open{% endif %}><summary>版本 {{ loop.index }}｜{{ (snapshot.created_at|string)[:10] }}（{{ snapshot.result.results|length }} 項）</summary>
+<p class="w785-section-kicker">標準點起始位置與濃度倍率依「檢紀資料管理」已發布化合物 CSV；排除的標準點不參與 RF／RSD 與 QDL。原始 Area、R.T. 保留；IS 不獨立列於 RF 表。</p>
+{% for snapshot in snapshots %}<details class="w785-record" {% if loop.first %}open{% endif %}><summary>目前計算｜{{ (snapshot.created_at|string)[:10] }}（{{ snapshot.result.results|length }} 項）</summary>
 {% set result=snapshot.result %}
 {% if result.results and result.results[0].points %}
 <div class="w785-matrix-wrap"><table class="w785-matrix-table w785-rf-matrix"><colgroup><col style="width:42px"><col style="width:250px"><col style="width:64px">{% for p in result.results[0].points %}<col>{% endfor %}<col style="width:70px"><col style="width:65px"></colgroup>
-<thead><tr><th rowspan="2" class="w785-matrix-ordinal">編號</th><th rowspan="2" class="w785-matrix-name">化合物</th><th rowspan="2" class="w785-matrix-kind">項目</th>{% for p in result.results[0].points %}<th>STD{{ loop.index }}</th>{% endfor %}<th rowspan="2">平均 RF</th><th rowspan="2">RSD %</th></tr>
-<tr>{% for p in result.results[0].points %}<th>{{ '%.6f'|format(p.nominal_ug_l / 1000.0) }}<br>mg/L</th>{% endfor %}</tr></thead>
-<tbody>{% for r in result.results %}
-<tr class="w785-matrix-start"><td rowspan="{{ 1 if r.role=='IS' else 3 }}" class="w785-matrix-ordinal">{{ loop.index0 }}</td><th rowspan="{{ 1 if r.role=='IS' else 3 }}" scope="rowgroup" title="{{ r.chinese_name|default('',true) }}">{{ r.compound }}<small>{{ r.role }}</small></th><th class="w785-matrix-kind">Area</th>{% for p in r.points %}<td>{{ p.area if p.area is not none else '—' }}</td>{% endfor %}<td rowspan="{{ 1 if r.role=='IS' else 3 }}">{{ '%.3f'|format(r.rf_mean) if r.rf_mean is not none else '—' }}</td><td rowspan="{{ 1 if r.role=='IS' else 3 }}">{{ '%.2f'|format(r.rf_rsd_pct) if r.rf_rsd_pct is not none else '—' }}</td></tr>
-{% if r.role!='IS' %}<tr><th class="w785-matrix-kind">IS Area</th>{% for p in r.points %}<td>{{ p.internal_standard_area if p.internal_standard_area is not none else '—' }}</td>{% endfor %}</tr><tr><th class="w785-matrix-kind">RF</th>{% for p in r.points %}<td>{{ '%.3f'|format(p.rf) if p.rf is not none else '—' }}</td>{% endfor %}</tr>{% endif %}
+<thead><tr><th class="w785-matrix-ordinal">編號</th><th class="w785-matrix-name">化合物</th><th class="w785-matrix-kind">項目</th>{% for p in result.results[0].points %}<th title="第 {{ loop.index }} 標準點之方法基礎濃度">{{ '%.6f'|format((p.base_level_ug_l if p.base_level_ug_l is defined else p.nominal_ug_l) / 1000.0) }}</th>{% endfor %}<th>平均 RF</th><th>RSD %</th></tr></thead>
+<tbody>{% for r in result.results if r.role != 'IS' %}
+<tr class="w785-matrix-start"><td rowspan="4" class="w785-matrix-ordinal">{{ loop.index }}</td><th rowspan="4" scope="rowgroup" title="{{ r.chinese_name|default('',true) }}">{{ r.compound }}<small>{{ r.role }}</small></th><th class="w785-matrix-kind">標準濃度</th>{% for p in r.points %}<td>{{ '—' if p.rf_included is defined and not p.rf_included else '%.6f'|format(p.nominal_ug_l / 1000.0) }}</td>{% endfor %}<td rowspan="4">{{ '%.3f'|format(r.rf_mean) if r.rf_mean is not none else '—' }}</td><td rowspan="4">{{ '%.2f'|format(r.rf_rsd_pct) if r.rf_rsd_pct is not none else '—' }}</td></tr><tr><th class="w785-matrix-kind">Area</th>{% for p in r.points %}<td>{{ p.area if p.area is not none else '—' }}</td>{% endfor %}</tr>
+<tr><th class="w785-matrix-kind">IS Area</th>{% for p in r.points %}<td>{{ p.internal_standard_area if p.internal_standard_area is not none else '—' }}</td>{% endfor %}</tr><tr><th class="w785-matrix-kind">RF</th>{% for p in r.points %}<td>{{ '%.3f'|format(p.rf) if p.rf is not none else '—' }}</td>{% endfor %}</tr>
 {% endfor %}</tbody></table></div>
-{% else %}<p class="w785-muted">此歷史快照未保留逐點 Area；重新計算後可查核。</p>{% endif %}</details>{% else %}<p>尚無計算版本，先在概要重新計算。</p>{% endfor %}
+{% else %}<p class="w785-muted">目前計算缺少逐點 Area，請檢查資料。</p>{% endif %}</details>{% else %}<p>尚未計算，先在概要重新計算。</p>{% endfor %}
 </section>
 <section class="w785-card w785-tab-panel" id="w785-rt" data-w785-panel="rt" hidden>
 <div class="w785-section-header"><h2 class="w785-section-title">1-3 檢量線 R.T.</h2></div>
-<p class="w785-section-kicker">各標準點 R.T. 及其平均值，均以分鐘顯示 2 位；判定採「規整後平均值 ±0.03 分鐘」。</p>
-{% for snapshot in snapshots %}<details class="w785-record" {% if loop.first %}open{% endif %}><summary>版本 {{ loop.index }}｜{{ (snapshot.created_at|string)[:10] }}</summary>
-{% set result=snapshot.result %}<div class="w785-matrix-wrap"><table class="w785-matrix-table w785-rt-matrix"><colgroup><col style="width:42px"><col style="width:245px">{% if result.results %}{% for p in result.results[0].points %}<col>{% endfor %}{% endif %}<col style="width:78px"><col style="width:78px"><col style="width:78px"></colgroup><thead><tr><th class="w785-matrix-ordinal">編號</th><th>化合物</th>{% if result.results %}{% for p in result.results[0].points %}<th>STD{{ loop.index }}</th>{% endfor %}{% endif %}<th>平均 RT</th><th>下限</th><th>上限</th></tr></thead><tbody>
-{% for r in result.results %}<tr><td class="w785-matrix-ordinal">{{ loop.index0 }}</td><th title="{{ r.chinese_name|default('',true) }}">{{ r.compound }}</th>{% for p in r.points %}<td>{{ '%.2f'|format(p.rt_sec/60.0) if p.rt_sec is not none else '—' }}</td>{% endfor %}<td>{{ r.rt_display_min }}</td><td>{{ '%.2f'|format(r.rt_fixed_min[0]) }}</td><td>{{ '%.2f'|format(r.rt_fixed_min[1]) }}</td></tr>{% endfor %}
-</tbody></table></div></details>{% else %}<p>尚無計算版本。</p>{% endfor %}
+<p class="w785-section-kicker">各標準點、平均 R.T.、上下限及 ICV R.T. 均以分鐘顯示 3 位；判定採「平均值四捨五入至 0.001 分鐘後 ±0.030 分鐘」。</p>
+{% for snapshot in snapshots %}<details class="w785-record" {% if loop.first %}open{% endif %}><summary>目前計算｜{{ (snapshot.created_at|string)[:10] }}</summary>
+{% set result=snapshot.result %}{% if result.scientific_rounding is not defined or result.scientific_rounding.rt_mean_digits|default(0)|int != 3 %}<p class="w785-note w785-error">此為舊版 R.T. 計算紀錄：平均值曾規整至 0.01 分鐘，ICV R.T. 判定也沿用舊界線。請至「1-1 檢量線概要」重新計算更新紀錄；此舊版不可視為三位精度已驗證。</p>{% endif %}<div class="w785-matrix-wrap"><table class="w785-matrix-table w785-rt-matrix"><colgroup><col style="width:42px"><col style="width:245px">{% if result.results %}{% for p in result.results[0].points %}<col>{% endfor %}{% endif %}<col style="width:78px"><col style="width:78px"><col style="width:78px"></colgroup><thead><tr><th class="w785-matrix-ordinal">編號</th><th>化合物</th>{% if result.results %}{% for p in result.results[0].points %}<th>STD{{ loop.index }}</th>{% endfor %}{% endif %}<th>平均 RT</th><th>下限</th><th>上限</th></tr></thead><tbody>
+{% for r in result.results %}<tr><td class="w785-matrix-ordinal">{{ loop.index0 }}</td><th title="{{ r.chinese_name|default('',true) }}">{{ r.compound }}</th>{% for p in r.points %}<td>{{ '%.3f'|format(p.rt_sec/60.0) if p.rt_sec is not none else '—' }}</td>{% endfor %}<td>{% if result.scientific_rounding is defined and result.scientific_rounding.rt_mean_digits|default(0)|int == 3 %}{{ '%.3f'|format(r.rt_mean_min) }}{% else %}{{ r.rt_display_min }} <span title="舊版快照仍使用二位平均 R.T.，必須重新計算才能更新判定" style="color:#9d2930;font-size:10px">（舊版）</span>{% endif %}</td><td>{{ '%.3f'|format(r.rt_fixed_min[0]) }}</td><td>{{ '%.3f'|format(r.rt_fixed_min[1]) }}</td></tr>{% endfor %}
+</tbody></table></div></details>{% else %}<p>尚未計算。</p>{% endfor %}
 </section>
 <section class="w785-card w785-tab-panel" id="w785-icv" data-w785-panel="icv" hidden>
 <div class="w785-section-header"><h2 class="w785-section-title">1-4 檢量線確認（ICV）</h2></div>
 <p class="w785-section-kicker">ICV 第二來源標準品：感應值 Area、內標 Area、R.T.、計算濃度及相對誤差。濃度用 mg/L；誤差顯示 2 位。ICV 以 RF 相對誤差 ±20% 判定，並另外顯示 R.T. 與計算濃度供查核。</p>
-{% for snapshot in snapshots %}<details class="w785-record" {% if loop.first %}open{% endif %}><summary>版本 {{ loop.index }}｜{{ (snapshot.created_at|string)[:10] }}｜ICV 標準 {{ '%.6f'|format(snapshot.result.icv_nominal_ug_l/1000.0) if snapshot.result.icv_nominal_ug_l is not none else '未提供' }} mg/L</summary>
+{% for snapshot in snapshots %}<details class="w785-record" {% if loop.first %}open{% endif %}><summary>目前計算｜{{ (snapshot.created_at|string)[:10] }}｜ICV 標準 {{ '%.6f'|format(snapshot.result.icv_nominal_ug_l/1000.0) if snapshot.result.icv_nominal_ug_l is not none else '未提供' }} mg/L</summary>
 {% set result=snapshot.result %}<div class="w785-scroll"><table class="w785-table w785-icv-table"><thead><tr><th class="w785-matrix-ordinal">編號</th><th>化合物</th><th>類型</th><th>Area</th><th>IS Area</th><th>R.T. min</th><th>R.T. 判定</th><th>計算濃度 mg/L</th><th>濃度誤差 %</th><th>RF 誤差 %</th><th>ICV 判定</th></tr></thead><tbody>
 {% for r in result.results %}{% set q=r.icv %}<tr><td class="w785-matrix-ordinal">{{ loop.index0 }}</td><td>{{ r.compound }}</td><td>{{ r.role }}</td>
 <td>{{ q.area if q and q.area is defined else '舊版未存' }}</td>
 <td>{{ q.internal_standard_area if q and q.internal_standard_area is defined and q.internal_standard_area is not none else '—' }}</td>
-<td>{{ q.rt_display_min if q and q.rt_display_min is defined else ('%.2f'|format(q.rt_sec/60.0) if q and q.rt_sec is defined else '—') }}</td>
+<td>{{ q.rt_display_min if q and q.rt_display_min is defined else ('%.3f'|format(q.rt_sec/60.0) if q and q.rt_sec is defined else '—') }}</td>
 <td>{% if q and q.rt_in_fixed is defined %}<span class="{{ 'w785-status-good' if q.rt_in_fixed else 'w785-status-bad' }}">{{ '符合' if q.rt_in_fixed else '不符合' }}</span>{% else %}—{% endif %}</td>
 <td>{{ '%.6f'|format(q.calculated_concentration_mg_l) if q and q.calculated_concentration_mg_l is defined and q.calculated_concentration_mg_l is not none else '—' }}</td>
 <td>{{ '%.2f'|format(q.concentration_relative_error_pct) if q and q.concentration_relative_error_pct is defined and q.concentration_relative_error_pct is not none else '—' }}</td>
@@ -375,18 +438,24 @@
       <dl class="w785-summary">
         <div class="w785-summary-item"><dt>儀器設備編號</dt><dd>{{ instrument_id }}</dd></div>
         <div class="w785-summary-item"><dt>儀器型號</dt><dd>{{ model }}</dd></div>
-        <div class="w785-summary-item"><dt>檢量線狀態</dt><dd><span class="w785-tag">匯入／待核定</span></dd></div>
+
       </dl>
       <p class="w785-muted" style="margin-top:12px">儀器由分析基本資料選定；本頁不提供更換儀器。每個 Agilent 報表對應一個標準點。</p>
       <form action="{{ url_for('w785_calibration_bp.import_calibration') }}" method="post" enctype="multipart/form-data">
+        <label class="w785-field" style="max-width:none">Agilent 採集模式（同日同儀器每種模式僅能建置一次。）
+          <select name="acquisition_mode" class="w785-input" style="width:360px;max-width:100%" required>
+            <option value="SCAN" selected>SCAN（預設）</option>
+            <option value="SIM">SIM</option>
+          </select>
+        </label>
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <div class="w785-two-col">
-          <label class="w785-field">STD 標準檔（可一次多選）
+          <label class="w785-field">STD1～STD6 標準檔（六份完整資料）
             <input class="w785-input" type="file" name="standards" accept=".xls,.txt" multiple required>
             <small>檔案濃度由方法設定核對，標準點不足不得作正式檢量線。</small>
           </label>
-          <label class="w785-field">ICV 第二來源標準檔（選填）
-            <input class="w785-input" type="file" name="icv" accept=".xls,.txt">
+          <label class="w785-field">ICV 第二來源標準檔（必填）
+            <input class="w785-input" type="file" name="icv" accept=".xls,.txt" required>
             <small>ICV 與標準點獨立保存，不參與檢量線標準點計算。</small>
           </label>
         </div>
@@ -395,12 +464,14 @@
     </section>
     <section class="w785-card w785-anchor" id="w785-list" aria-labelledby="w785-list-heading">
       <div class="w785-section-header"><h2 class="w785-section-title" id="w785-list-heading">已保存檢量線</h2><span class="w785-small">僅顯示 {{ instrument_id }} 的資料</span></div>
+      <div class="w785-flow-note"><span class="w785-step">① 匯入檢量線</span> → <span class="w785-step">② 計算 RF／R.T.／ICV</span> → <span class="w785-step">③ 送審與核定</span><br>同一儀器、同一日期、相同採集模式，只建立一筆可操作檢量線。</div>
       <div class="w785-scroll"><table class="w785-table">
-        <thead><tr><th>建線日期</th><th>設備編號</th><th>儀器型號</th><th>狀態</th><th>操作</th></tr></thead>
-        <tbody>{% for c in calibrations %}
-          <tr><td class="w785-number" title="{{ c.calibrated_at }}">{{ w785_cal_label(c) }}</td><td>{{ c.instrument_id }}</td><td>{{ c.instrument_model }}</td><td><span class="w785-tag" title="原始狀態：{{ c.status }}">{{ {'IMPORTED_UNVERIFIED':'已匯入（待核定）','CALCULATED_UNAPPROVED':'已計算（待核定）','VERIFIED':'已核定'}.get(c.status, c.status) }}</span></td>
-            <td><a class="eacs-button eacs-button-secondary" href="{{ url_for('w785_calibration_bp.detail', calibration_id=c.calibration_id) }}">檢視／試算</a></td></tr>
-        {% else %}<tr><td colspan="5" class="w785-empty">此設備尚無已保存檢量線。</td></tr>{% endfor %}</tbody>
+        <thead><tr><th>建線日期／模式</th><th>設備編號</th><th>匯入狀態</th><th>計算／審核狀態</th><th>操作</th></tr></thead>
+         <tbody>{% for c in calibrations %}
+           <tr><td class="w785-break" title="{{ c.calibration_id }}"><span class="w785-cal-identity">{{ w785_cal_label(c) }}｜{{ c.acquisition_mode }}</span><small class="w785-cal-meta">模式：{{ c.acquisition_mode }}　建線：{{ c.calibrated_at }}　匯入：{{ c.created_at }}</small></td><td>{{ c.instrument_id }}</td><td><span class="w785-tag" title="原始檢量線資料已保存">{{ '已匯入' }}</span></td>
+             <td>{% if c.revocation_pending_count %}撤銷審核中{% elif c.approved_count %}已核定{% elif c.under_review_count %}審核中{% elif c.active_snapshot_count %}已計算（待送審）{% elif c.revoked_count %}已撤銷{% else %}待計算／待重新計算{% endif %}</td>
+             <td><a class="eacs-button eacs-button-secondary" href="{{ url_for('w785_calibration_bp.detail', calibration_id=c.calibration_id) }}">{{ '查看計算／審核' if c.active_snapshot_count or c.under_review_count or c.approved_count or c.revocation_pending_count or c.revoked_count else '進入計算' }}</a></td></tr>
+         {% else %}<tr><td colspan="5" class="w785-empty">此設備尚無已保存檢量線。</td></tr>{% endfor %}</tbody>
       </table></div>
     </section>
   {% endif %}

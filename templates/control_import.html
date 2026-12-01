@@ -445,6 +445,7 @@ label {
     <div class="card-title">
         匯入儀器 Performance 管制 CSV
     </div>
+    <p style="font-size:13px;line-height:1.6;margin:4px 0 13px"><a href="{{ url_for('performance_control_import_bp.performance_editor') }}" style="font-weight:700;color:#0f7165">開啟儀器性能管制管理（直接編輯、差異預覽、正式發布）</a></p>
 
     {% if performance_success_message %}
     <div class="message success">
@@ -601,6 +602,69 @@ label {
 
     </form>
 
+</div>
+
+
+<!-- Stage 05H-MAP: shared VOC/SVOC compound configuration; no calculations changed. -->
+<div class="card" id="compound-map-import">
+  <div class="card-title">化合物設定 CSV（VOC／SVOC 共用）</div>
+  <p style="font-size:13px;color:#52616e;line-height:1.6">支援 W785／M711／W803／M703 的方法別設定。先驗證並查看差異，確認後才正式發布；這個階段不會重新計算既有檢量線。</p>
+  {% with flashes=get_flashed_messages(with_categories=true) %}
+    {% for category,message in flashes %}{% if category=='success' %}<div class="message success">{{ message }}</div>{% elif category in ['warning','danger','error'] %}<div class="message error">{{ message }}</div>{% endif %}{% endfor %}
+  {% endwith %}
+  {% if compound_map_success_message|default(None) %}<div class="message success">{{ compound_map_success_message }}</div>{% endif %}
+  {% if compound_map_error_message|default(None) %}<div class="message error">{{ compound_map_error_message }}</div>{% endif %}
+  <form action="{{ url_for('compound_map_import_bp.compound_map_import') }}" method="post" enctype="multipart/form-data">
+    <input type="hidden" name="compound_map_csrf" value="{{ session.get('compound_map_import_csrf','') }}">
+    <div class="form-row"><label for="compound_map_method">分析方法</label>
+      <select id="compound_map_method" name="compound_map_method" required>
+        <option value="W785" selected>W785 — VOC</option><option value="M711">M711 — 預留</option><option value="W803">W803 — 預留</option><option value="M703">M703 — 預留</option>
+      </select></div>
+    <div class="form-row"><label for="compound_map_csv_file">化合物設定 CSV</label>
+      <input type="file" id="compound_map_csv_file" name="compound_map_csv_file" accept=".csv" required></div>
+    <div class="button-row"><button name="compound_map_action" value="validate" type="submit">驗證 CSV／差異預覽</button></div>
+  </form>
+  {% if compound_map_preview|default(None) %}
+  {% set p=compound_map_preview %}
+  <div class="message success" style="margin-top:14px">{{ p.method }}：{{ p.count }} 項。新增 {{ p.changes.added|length }}、移除 {{ p.changes.removed|length }}、修改 {{ p.changes.modified|length }}、未變更 {{ p.changes.unchanged|length }}。</div>
+  <p style="font-size:12px;overflow-wrap:anywhere">候選 CSV SHA-256：{{ p.sha256 }}</p>
+  {% if p.changes.added %}<details><summary>新增項目（{{ p.changes.added|length }}）</summary><p>{{ p.changes.added|join('、') }}</p></details>{% endif %}
+  {% if p.changes.removed %}<details><summary>移除項目（{{ p.changes.removed|length }}）</summary><p>{{ p.changes.removed|join('、') }}</p></details>{% endif %}
+  {% if p.changes.modified %}<details><summary>修改項目（{{ p.changes.modified|length }}）</summary><p>{{ p.changes.modified|join('、') }}</p></details>{% endif %}
+  <form action="{{ url_for('compound_map_import_bp.compound_map_import') }}" method="post" onsubmit="return confirm('確定正式發布 {{ p.method }} 化合物設定？現有 CSV 將先備份。');">
+    <input type="hidden" name="compound_map_csrf" value="{{ session.get('compound_map_import_csrf','') }}">
+    <input type="hidden" name="compound_map_token" value="{{ p.token }}">
+    <input type="hidden" name="compound_map_action" value="publish">
+    <div class="button-row"><button type="submit" style="background-color:#0f7165">正式發布（需管理權限）</button></div>
+  </form>
+  {% endif %}
+  <div style="margin-top:12px;border-top:1px solid #dce2e8;padding-top:12px">
+    <a href="{{ url_for('compound_map_import_bp.compound_map_review') }}" style="font-weight:700">W785 化合物對照確認（IS／SS）</a>
+    <p style="font-size:12px;color:#52616e">由具管理權限人員逐項確認身分、內標對應與標準點；CSV 匯入不會自行核定。</p>
+  </div>
+  {% if compound_review|default(None) %}
+  <div class="message success" role="status">W785 化合物核對：待確認 {{ compound_review.pending }} 項。<small style="display:block;overflow-wrap:anywhere">目前 CSV SHA-256：{{ compound_review.sha256 }}</small></div>
+  <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr><th>化合物</th><th>角色</th><th>內標</th><th>起始點／倍率</th><th>狀態與確認</th></tr></thead><tbody>
+  {% for c in compound_review.rows %}<tr style="border-bottom:1px solid #dce2e8">
+   <td style="padding:8px">{{ c.AGILENT_NAME }}<small style="display:block">{{ c.COMPOUND_ID }}</small></td>
+   <td>{{ c.COMPOUND_ROLE }}</td><td>{{ c.IS_COMPOUND_ID or '自身為 IS' }}</td>
+   <td>STD{{ c.CAL_START_STD }}／×{{ c.CAL_CONC_FACTOR }}</td>
+   <td style="min-width:230px;padding:8px">
+   {% if c.REVIEW_STATUS == 'PENDING' %}
+    <form action="{{ url_for('compound_map_import_bp.approve_compound_map_identity') }}" method="post" onsubmit="return confirm('確認已查核原始方法與對照資料，核定 {{ c.AGILENT_NAME }}？')">
+      <input type="hidden" name="compound_map_csrf" value="{{ session.get('compound_map_import_csrf','') }}">
+      <input type="hidden" name="compound_id" value="{{ c.COMPOUND_ID }}">
+      <input type="hidden" name="compound_sha256" value="{{ compound_review.sha256 }}">
+      <label style="display:block;font-size:12px"><input type="checkbox" name="assert_verified" value="yes" required style="width:auto">已查核角色、內標及濃度設定</label>
+      <label style="font-size:12px" for="cmp-review-{{ loop.index }}">確認依據（至少 4 字）</label>
+      <input id="cmp-review-{{ loop.index }}" name="review_reason" required minlength="4" maxlength="500" placeholder="例：已核對方法及標準品證明文件" style="font-size:13px">
+      <button type="submit" style="font-size:13px;padding:7px 12px;margin-top:5px;background:#0f7165">確認此化合物</button>
+    </form>
+   {% else %}<strong>{{ c.REVIEW_STATUS }}</strong>{% endif %}
+   </td>
+  </tr>{% endfor %}
+  </tbody></table></div>
+  {% endif %}
 </div>
 
 </div>

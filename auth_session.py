@@ -220,7 +220,15 @@ def can_view_analysis_delete_history():
     )
 
 def can_manage_performance_control():
+    """Performance management: authorized users plus group 01 during testing.
 
-    return has_permission(
-        PERMISSION_MANAGE_PERFORMANCE_CONTROL
-    )
+    TEST POLICY (2026-12-01): Phyon DEV and SERVER are both test environments.
+    This exception grants group 01 *only* Performance-control management,
+    not REVIEW_ANALYSIS, DELETE_ANALYSIS or other permissions. Remove/guard
+    this exception before production rollout.
+    """
+    if has_permission(PERMISSION_MANAGE_PERFORMANCE_CONTROL):
+        return True
+
+    current_user = get_current_user() or {}
+    return str(current_user.get("group_id") or "").strip().upper() == "01"

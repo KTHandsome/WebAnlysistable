@@ -7,8 +7,8 @@ import hashlib
 import json
 import re
 import uuid
-from datetime import datetime
-from sqlalchemy import Column, DateTime, LargeBinary, MetaData, String, Table, select
+from datetime import datetime, timedelta
+from sqlalchemy import Column, DateTime, LargeBinary, MetaData, String, Table, select, and_
 from database import SessionLocal
 
 metadata = MetaData()
@@ -25,6 +25,34 @@ calibration_table = Table(
     Column("DATA_SHA256", String(64), nullable=False),
     Column("PAYLOAD", LargeBinary, nullable=False),
 )
+
+mode_table = Table(
+    'PHYON_W785_CALIBRATION_MODE_KEY', metadata,
+    Column('INSTRUMENT_ID', String(80), primary_key=True),
+    Column('CALIBRATION_DATE', String(10), primary_key=True),
+    Column('ACQUISITION_MODE', String(4), primary_key=True),
+    Column('CALIBRATION_ID', String(36), nullable=False),
+)
+
+ALLOWED_MODES = ('SCAN', 'SIM')
+
+
+def ensure_mode_schema():
+    """Explicit SQLite-only migration. Never invoke during web requests."""
+    db = SessionLocal()
+    try:
+        if db.get_bind().dialect.name != 'sqlite':
+            raise W785Error('模式唯一性表目前僅支援開發 SQLite，禁止在 Firebird 執行。')
+        mode_table.create(bind=db.get_bind(), checkfirst=True)
+    finally:
+        db.close()
+
+
+def acquisition_mode(record):
+    """Legacy records remain UNKNOWN; never guess their instrument acquisition mode."""
+    value = str((record.get('payload') or {}).get('acquisition_mode') or '').strip().upper()
+    return value if value in ALLOWED_MODES else 'UNKNOWN'
+
 
 class W785Error(ValueError):
     pass
@@ -158,10 +186,16 @@ def _agilent_datetime(value):
     return datetime(int(year), month_number, int(day), (hour % 12) + (12 if meridiem.lower() == 'pm' else 0), int(minute))
 
 
-def save_calibration(payload, instrument_model, instrument_id, actor):
+def save_calibration(payload, instrument_model, instrument_id, actor, mode):
     instrument_model = _safe_name(instrument_model, "儀器型號")
     instrument_id = _safe_name(instrument_id, "儀器編號")
     actor = _safe_name(actor, "操作者")
+    mode = str(mode or '').strip().upper()
+    if mode not in ALLOWED_MODES:
+        raise W785Error('請選擇 SCAN 或 SIM 模式。')
+    if not payload.get('icv_reference'):
+        raise W785Error('ICV 第二來源標準檔為必填，不能建立不完整檢量線。')
+    payload = dict(payload, acquisition_mode=mode)
     calibrated_at = _agilent_datetime(payload['standards'][0]['header']['acquire time'])
     hash_text = '|'.join(r['sha256'] for r in payload['standards'])
     hash_text += '|' + (payload['icv_reference']['sha256'] if payload['icv_reference'] else '')
@@ -169,12 +203,53 @@ def save_calibration(payload, instrument_model, instrument_id, actor):
     calibration_id = str(uuid.uuid4())
     db = SessionLocal()
     try:
+        if db.get_bind().dialect.name != 'sqlite':
+            raise W785Error('此階段僅支援 SQLite 開發測試。')
         with db.begin():
-            exists = db.execute(select(calibration_table.c.CALIBRATION_ID).where(
+            # An explicit schema migration is mandatory. No silent database writes.
+            from sqlalchemy import inspect
+            if not inspect(db.connection()).has_table(mode_table.name):
+                raise W785Error('尚未初始化 W785 SCAN/SIM 唯一性資料表，請先執行遷移。')
+            # Reject legacy same-day rows with unknown modes until manually resolved.
+            all_existing = db.execute(select(calibration_table).where(and_(
+                calibration_table.c.METHOD_CODE == 'W785',
                 calibration_table.c.INSTRUMENT_ID == instrument_id,
-                calibration_table.c.DATA_SHA256 == digest)).first()
-            if exists:
-                raise W785Error("這組檢量線已匯入該儀器，編號：" + exists[0])
+                calibration_table.c.CALIBRATED_AT >= datetime.combine(calibrated_at.date(), datetime.min.time()),
+                calibration_table.c.CALIBRATED_AT < datetime.combine(
+                    calibrated_at.date() + timedelta(days=1),
+                    datetime.min.time())))).mappings().all()
+            for row in all_existing:
+                previous = json.loads(bytes(row['PAYLOAD']).decode('utf-8'))
+                old_mode = str(previous.get('acquisition_mode') or '').strip().upper()
+                if old_mode not in ALLOWED_MODES:
+                    raise W785Error('同日仍有未標記 SCAN/SIM 的舊檢量線；請先查核或清理測試資料。')
+                if old_mode == mode:
+                    raise W785Error('同日同儀器已存在 ' + mode + ' 檢量線，不可重複建立。')
+            # SHA-256 identifies the source data, but mode is part of calibration identity.
+            # Do not reject a DIFFERENT mode solely because the trial uploads are identical.
+            # Preserve the original raw-data SHA-256 for audit; never falsify its digest.
+            same_source_rows = db.execute(select(
+                calibration_table.c.CALIBRATION_ID, calibration_table.c.PAYLOAD).where(and_(
+                    calibration_table.c.METHOD_CODE == 'W785',
+                    calibration_table.c.INSTRUMENT_ID == instrument_id,
+                    calibration_table.c.DATA_SHA256 == digest))).all()
+            for previous_id, previous_payload in same_source_rows:
+                previous_data = json.loads(bytes(previous_payload).decode('utf-8'))
+                previous_mode = str(previous_data.get('acquisition_mode') or '').strip().upper()
+                if previous_mode not in ALLOWED_MODES:
+                    raise W785Error('相同原始檔已有未標記 SCAN/SIM 的舊檢量線，請先查核來源。')
+                if previous_mode == mode:
+                    raise W785Error('同一模式的這組檢量線已匯入該儀器，編號：' + previous_id)
+            # Database PRIMARY KEY guarantees race-safe uniqueness in SQLite.
+            try:
+                db.execute(mode_table.insert().values(INSTRUMENT_ID=instrument_id,
+                    CALIBRATION_DATE=calibrated_at.date().isoformat(),
+                    ACQUISITION_MODE=mode, CALIBRATION_ID=calibration_id))
+            except Exception as exc:
+                from sqlalchemy.exc import IntegrityError
+                if isinstance(exc, IntegrityError):
+                    raise W785Error('同日同儀器的 ' + mode + ' 檢量線已存在，請勿重複建立。') from exc
+                raise
             db.execute(calibration_table.insert().values(
                 CALIBRATION_ID=calibration_id, METHOD_CODE='W785',
                 INSTRUMENT_MODEL=instrument_model, INSTRUMENT_ID=instrument_id,
@@ -196,7 +271,12 @@ def list_calibrations(instrument_model=None, instrument_id=None):
             statement = statement.where(calibration_table.c.INSTRUMENT_ID == instrument_id)
         statement = statement.order_by(calibration_table.c.CALIBRATED_AT.desc())
         records = db.execute(statement).mappings().all()
-        return [{k.lower(): v for k, v in row.items() if k != 'PAYLOAD'} for row in records]
+        result = []
+        for row in records:
+            item = {k.lower(): v for k, v in row.items() if k != 'PAYLOAD'}
+            item['acquisition_mode'] = acquisition_mode({'payload': json.loads(bytes(row['PAYLOAD']).decode('utf-8'))})
+            result.append(item)
+        return result
     finally:
         db.close()
 
@@ -209,6 +289,7 @@ def get_calibration(calibration_id):
             raise W785Error("找不到指定檢量線。")
         metadata_row = {k.lower(): v for k, v in row.items() if k != 'PAYLOAD'}
         metadata_row['payload'] = json.loads(bytes(row['PAYLOAD']).decode('utf-8'))
+        metadata_row['acquisition_mode'] = acquisition_mode(metadata_row)
         return metadata_row
     finally:
         db.close()

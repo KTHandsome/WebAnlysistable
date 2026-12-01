@@ -1,11 +1,12 @@
 """W785 calibration library entry point. Calibration capture is NOT QA/QC approval."""
 import secrets
 from flask import Blueprint, render_template, request, redirect, url_for, flash, session, abort
-from auth_session import login_required, get_current_user
+from auth_session import login_required, get_current_user, can_review_analysis
 from flask import current_app
 from services.w785_basic_integration import selected_context, assert_same_instrument
 from services.w785_calculation_void_service import void_calculation_snapshot
 import os
+from datetime import datetime
 from services.w785_calculation_service import (load_method, load_mapping, calculate, save_snapshot, list_snapshots, W785CalculationError)
 from services.w785_calibration_service import (W785Error, prepare_calibration,
     save_calibration, list_calibrations, get_calibration)
@@ -30,6 +31,34 @@ def index():
     context = selected_context()
     # Model and instrument are always sourced from Basic Info, never query strings.
     items = list_calibrations(context['instrument_model'], context['instrument_id'])
+    # Read-only overview: a source calibration and its calculation snapshots
+    # are separate objects. Never infer completion from the raw import status.
+    from sqlalchemy import select, func
+    from database import SessionLocal
+    from services.w785_calculation_service import calculation_table
+    db = SessionLocal()
+    try:
+        counts = db.execute(select(
+            calculation_table.c.CALIBRATION_ID,
+            calculation_table.c.STATUS,
+            func.count().label('n')).where(
+            calculation_table.c.CALIBRATION_ID.in_(
+                [c['calibration_id'] for c in items] or ['__none__']))
+            .group_by(calculation_table.c.CALIBRATION_ID,
+                      calculation_table.c.STATUS)).all()
+    finally:
+        db.close()
+    by_id = {}
+    for calibration_id, status, count in counts:
+        by_id.setdefault(calibration_id, {})[status] = int(count)
+    for c in items:
+        states = by_id.get(c['calibration_id'], {})
+        c['active_snapshot_count'] = states.get('CALCULATED_UNAPPROVED', 0)
+        c['voided_snapshot_count'] = states.get('VOIDED', 0)
+        c['under_review_count'] = states.get('UNDER_REVIEW', 0)
+        c['approved_count'] = states.get('APPROVED', 0)
+        c['revocation_pending_count'] = states.get('REVOCATION_PENDING', 0)
+        c['revoked_count'] = states.get('REVOKED', 0)
     return render_template('methods/w785_calibrations.html', calibrations=items,
                            snapshots=[], selected=None, model=context['instrument_model'],
                            instrument_id=context['instrument_id'],
@@ -47,17 +76,39 @@ def import_calibration():
         abort(403)
     standards = request.files.getlist('standards')
     icv = request.files.get('icv')
+    mode = str(request.form.get('acquisition_mode') or '').strip().upper()
     try:
-        if not 2 <= len(standards) <= 12:
-            raise W785Error('請選擇 2～12 個標準檔。')
+        if mode not in ('SCAN', 'SIM'):
+            raise W785Error('請選擇 SCAN 或 SIM 模式。')
+        if not icv or not icv.filename:
+            raise W785Error('ICV 第二來源標準檔必填，資料不完整，無法建立檢量線。')
+        if len(standards) != 6:
+            raise W785Error('W785 檢量線須提供完整 STD1～STD6 六個標準檔。')
         entries = [(f.filename or 'unnamed.XLS', f.read(1024 * 1024 + 1)) for f in standards]
-        icv_entry = (icv.filename, icv.read(1024 * 1024 + 1)) if icv and icv.filename else None
+        icv_entry = (icv.filename, icv.read(1024 * 1024 + 1))
         payload = prepare_calibration(entries, icv_entry)
-        key = save_calibration(payload, context['instrument_model'], context['instrument_id'], user_id)
-        flash('檢量線原始資料已儲存；尚未完成曲線及 QA/QC 有效性審核。', 'success')
+        root = current_app.root_path
+        method = load_method(os.path.join(root, 'data', 'Phyon_Method_Settings.csv'))
+        mapping = load_mapping(os.path.join(root, 'data', 'Phyon_W785_Compound_Map.csv'))
+        # Fail closed on incomplete inputs, even when the operator bypasses HTML.
+        calculate(payload, method, mapping, str(method.get('ICV_SPIKE_CONC') or '').strip())
+        # Check the same instrument / acquisition date / mode before creating
+        # a new source record. Cross-process uniqueness also requires a DB index
+        # (created by the guarded local SQLite installer).
+        from services.w785_calibration_service import _agilent_datetime
+        cal_date = _agilent_datetime(payload['standards'][0]['header']['acquire time']).date()
+        current = list_calibrations(context['instrument_model'], context['instrument_id'])
+        duplicate = next((c for c in current
+            if str(c.get('acquisition_mode') or '').upper() == mode
+            and str(c.get('calibrated_at') or '')[:10] == cal_date.isoformat()), None)
+        if duplicate:
+            raise W785Error('此儀器 ' + cal_date.isoformat() + ' 的 ' + mode
+                + ' 檢量線已存在；請回到清單操作原紀錄。')
+        key = save_calibration(payload, context['instrument_model'], context['instrument_id'], user_id, mode)
+        flash(mode + ' 檢量線原始資料已完整保存；請檢視並建立試算版本。', 'success')
         return redirect(url_for('w785_calibration_bp.detail', calibration_id=key))
-    except W785Error as exc:
-        flash(str(exc), 'warning')
+    except (W785Error, W785CalculationError, OSError) as exc:
+        flash('無法建立檢量線：' + str(exc), 'warning')
         return redirect(url_for('w785_calibration_bp.index'))
 
 
@@ -70,10 +121,25 @@ def detail(calibration_id):
     except W785Error:
         abort(404)
     assert_same_instrument(item, context)
+    from services.w785_calibration_review_service import list_review_events, review_readiness
+    entries = list_snapshots(calibration_id)
+    # Read-only mapping info; the published CSV is the only RF point authority.
+    mapping = load_mapping(os.path.join(current_app.root_path, 'data', 'Phyon_W785_Compound_Map.csv'))
+    rf_settings_locked = any(v['status'] in ('UNDER_REVIEW', 'APPROVED', 'REVOCATION_PENDING') for v in entries)
+    review_events = list_review_events(calibration_id)
+    for entry in entries:
+        entry['review_readiness'] = (review_readiness(calibration_id, entry['snapshot_id'])
+            if entry['status'] in ('CALCULATED_UNAPPROVED', 'UNDER_REVIEW') else None)
+        requests = [e for e in review_events if e['snapshot_id'] == entry['snapshot_id'] and e['event'] == 'REVOKE_REQUEST']
+        entry['revocation_requested_by'] = requests[0]['actor_id'] if requests else None
+    actor = get_current_user() or {}
     return render_template('methods/w785_calibrations.html', calibrations=[], selected=item,
-                           snapshots=list_snapshots(calibration_id),
-                           model=context['instrument_model'], instrument_id=context['instrument_id'],
-                           csrf_token=_csrf(), active_page='analysis_method')
+        snapshots=entries, rf_settings_locked=rf_settings_locked,
+        mapping_sha256=mapping.source_sha256, review_events=review_events,
+        reviewer_allowed=can_review_analysis(),
+        current_actor=str(actor.get('user_id') or actor.get('employee_id') or ''),
+        model=context['instrument_model'], instrument_id=context['instrument_id'],
+        csrf_token=_csrf(), active_page='analysis_method')
 
 
 @w785_calibration_bp.route('/analysis/w785/calibrations/<calibration_id>/choose', methods=['POST'])
@@ -114,9 +180,17 @@ def calculate_calibration(calibration_id):
         icv_nominal = str(method.get('ICV_SPIKE_CONC') or '').strip()
         if not icv_nominal:
             raise W785CalculationError('W785 方法設定缺少 ICV_SPIKE_CONC。')
+        from services.w785_calibration_review_service import W785ReviewError
+        if any(v['status'] in ('UNDER_REVIEW','APPROVED','REVOCATION_PENDING') for v in list_snapshots(calibration_id)):
+            raise W785CalculationError('已有審核中或已核定版本，禁止重新建立試算版本。')
+        # No client-controlled inclusion flags. Every point is derived from the
+        # exact published CSV, and saved in the immutable calculation snapshot.
+        if request.form.getlist('rf_target_key') or request.form.getlist('include_std1'):
+            raise W785CalculationError('舊版標準點勾選表單已停用，請重新整理頁面。')
         result = calculate(item['payload'], method, mapping, icv_nominal)
+        result['acquisition_mode'] = item['acquisition_mode']
         key, created = save_snapshot(calibration_id, result, str(user_id))
-        flash(('試算版本已儲存：' if created else '相同輸入的試算版本已存在：') + key + '。尚未核定。', 'success')
+        flash('檢量線計算紀錄已建立（待送審）。' if created else '檢量線已重新計算並保存於同一筆紀錄（內容未變時不重複新增）。', 'success')
     except (W785Error, W785CalculationError, OSError) as exc:
         flash(str(exc), 'warning')
     return redirect(url_for('w785_calibration_bp.detail', calibration_id=calibration_id))
@@ -198,8 +272,12 @@ def samples_detail(batch_id):
     trial_history = list_results(batch_id, str(user_id))
     from services.w785_report_selection import compound_key, default_selected, get_saved
     saved = get_saved(trial_history, str(user_id))
+    from services.w785_result_display_preference import get_preferences, W785DisplayPreferenceError
+    # A display preference never changes the immutable scientific snapshot.
+    display_preferences = get_preferences([str(h['result_id']) for h in trial_history], str(user_id))
     for history in trial_history:
         for file in history['result'].get('files') or []:
+            file['nd_dilute_mdl'] = display_preferences.get((str(history['result_id']), str(file['file_id'])), False)
             for row in file.get('results') or []:
                 row['report_selection_key'] = compound_key(row)
                 row['report_default_selected'] = default_selected(file, row)
@@ -314,8 +392,10 @@ def samples_report_select(batch_id):
         abort(404)
     verified=[]
     for detail in file.get('results') or []:
-        if not ((detail.get('rt_min') is not None and detail['rt_min']>0)
-                or (detail.get('rt_sec') is not None and detail['rt_sec']>0)):
+        # Only TARGET has a report-selection checkbox. Include all TARGET rows,
+        # even if R.T. is absent/zero (e.g. Area=0 nondetect); never silently
+        # drop an analyte from the server-side validation set.
+        if str(detail.get('role') or '').strip().upper() != 'TARGET':
             continue
         key=compound_key(detail)
         verified.append((key, detail.get('examno'), default_selected(file,detail)))
@@ -352,3 +432,91 @@ def void_calculation_version(calibration_id, snapshot_id):
     except (ValueError, W785CalculationError) as exc:
         flash('無法作廢計算版次：' + str(exc), 'warning')
     return redirect(url_for('w785_calibration_bp.detail', calibration_id=calibration_id))
+
+
+# Stage05G9L: independent, audit-logged display preference for each diluted SAMPLE file.
+@w785_calibration_bp.route('/analysis/w785/samples/<batch_id>/display-preference', methods=['POST'])
+@login_required
+def samples_display_preference(batch_id):
+    from services.w785_sample_service import get_batch, W785SampleError
+    from services.w785_result_service import result_table
+    from services.w785_result_display_preference import save_preference, W785DisplayPreferenceError
+    from database import SessionLocal
+    from sqlalchemy import select, and_
+    import json
+    _check_csrf()
+    context = selected_context()
+    actor = get_current_user() or {}
+    user_id = str(actor.get('user_id') or actor.get('employee_id') or '').strip()
+    if not user_id:
+        abort(403)
+    try:
+        get_batch(batch_id, context['instrument_id'], user_id)
+    except W785SampleError:
+        abort(404)
+    result_id = str(request.form.get('result_id') or '').strip()
+    file_id = str(request.form.get('file_id') or '').strip()
+    requested = request.form.get('nd_dilute_mdl')
+    if requested not in ('0', '1') or not result_id or not file_id:
+        abort(400)
+    db = SessionLocal()
+    try:
+        row = db.execute(select(result_table.c.PAYLOAD).where(and_(
+            result_table.c.RESULT_ID == result_id,
+            result_table.c.BATCH_ID == batch_id,
+            result_table.c.CREATED_BY == user_id))).first()
+        if row is None:
+            abort(404)
+        snapshot = json.loads(bytes(row[0]).decode('utf-8'))
+    finally:
+        db.close()
+    file = next((f for f in snapshot.get('files') or [] if str(f.get('file_id')) == file_id), None)
+    if file is None:
+        abort(404)
+    try:
+        factor = float(file.get('factor'))
+    except (TypeError, ValueError):
+        abort(409)
+    if str(file.get('role') or '').upper() != 'SAMPLE' or not (factor > 1):
+        abort(403)
+    try:
+        changed = save_preference(result_id, file_id, user_id, requested == '1')
+        flash('未檢出 MDL 稀釋換算偏好已保存（不改動計算快照）。' if changed else '顯示偏好未改變。', 'success')
+    except W785DisplayPreferenceError as exc:
+        flash(str(exc), 'warning')
+    return redirect(url_for('w785_calibration_bp.samples_detail', batch_id=batch_id) + '#w785s-trial')
+
+
+# Stage05H1: independent calibration review state and audit. Never modifies sample snapshots.
+@w785_calibration_bp.route('/analysis/w785/calibrations/<calibration_id>/versions/<snapshot_id>/review', methods=['POST'])
+@login_required
+def review_calibration_version(calibration_id, snapshot_id):
+    _check_csrf()
+    context = selected_context()
+    try:
+        item = get_calibration(calibration_id)
+    except W785Error:
+        abort(404)
+    assert_same_instrument(item, context)
+    from services.w785_calibration_review_service import transition, W785ReviewError
+    actor = get_current_user() or {}
+    actor_id = str(actor.get('user_id') or actor.get('employee_id') or '').strip()
+    if not actor_id:
+        abort(403)
+    action = str(request.form.get('action') or '').strip().upper()
+    if action not in ('SUBMIT', 'APPROVE', 'REJECT', 'REVOKE_REQUEST', 'REVOKE_APPROVE', 'REVOKE_REJECT'):
+        abort(400)
+    if action in ('APPROVE', 'REJECT', 'REVOKE_APPROVE', 'REVOKE_REJECT') and not can_review_analysis():
+        abort(403)
+    try:
+        state = transition(calibration_id, snapshot_id, action, actor_id,
+            actor.get('employee_name') or actor.get('user_id'),
+            reviewer=can_review_analysis(), reason=request.form.get('reason'))
+        flash({'UNDER_REVIEW':'檢量線版本已送審。',
+               'APPROVED':'檢量線版本核定完成；樣品正式放行仍未啟用。',
+               'REJECTED':'檢量線版本已退回，原因已保存。',
+                'REVOCATION_PENDING':'已提出撤銷核定申請；此版本暫停正式使用。',
+                'REVOKED':'核定已撤銷；原快照與歷程完整保留，可重新建立新版本。'}[state] if action != 'REVOKE_REJECT' else '撤銷申請已駁回，恢復原已核定狀態。', 'success')
+    except (W785ReviewError, ValueError) as exc:
+        flash('檢量線審核未完成：' + str(exc), 'warning')
+    return redirect(url_for('w785_calibration_bp.detail', calibration_id=calibration_id) + '#w785-overview')

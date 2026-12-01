@@ -4,8 +4,8 @@ from services.basic_info_validation_service import parse_basic_info_date
 
 
 def w430_pfm_display_name(sample_id):
-    names = {"最大吸光值": "石英槽比對", "石英槽比對": "最大吸光值"}
-    return names.get(sample_id, sample_id)
+    # Display the original measurement label; never swap the two distinct checks.
+    return sample_id
 
 
 def apply_w430_performance(analysis, preview, form, lookup):
@@ -20,10 +20,16 @@ def apply_w430_performance(analysis, preview, form, lookup):
         results.append(item)
         try:
             if row["role"] == "PFM":
-                raise ValueError("PFM 名稱尚未指定對應查核項目，請使用最大吸光值或石英槽比對。")
+                # Compatibility with previously imported generic PFM previews.
+                if str(row["sample_id"]).strip().upper() == "PFM":
+                    monitor_item = "MAX_ABS"
+                else:
+                    raise ValueError("無法辨認 PFM 的查核項目。")
+            else:
+                monitor_item = row["role"]
             day = parse_basic_info_date(form.get("analysis_start_date"), "分析起始日期")
             control = lookup(instrument_id=form.get("instrument_id"),
-                             monitor_item=row["role"], performance_type="CAL_HIGH_SIGNAL",
+                             monitor_item=monitor_item, performance_type="CAL_HIGH_SIGNAL",
                              analysis_date=day)
             item["control"] = control
             if any(control.get(k) is None for k in ("lower_limit", "upper_limit")):

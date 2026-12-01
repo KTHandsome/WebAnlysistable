@@ -1,66 +1,66 @@
-﻿COMPOUND_ID,AGILENT_NAME,CHINESE_NAME,ENGLISH_NAME,CAS_NO,COMPOUND_ROLE,IS_COMPOUND_ID,NIEA_ORDER,LIMS_EXAMNO,ACTIVE,REVIEW_STATUS,REMARK
-W785-001,Fluorobenzene,,Fluorobenzene,,IS,,1,,Y,PENDING,IS/SS 角色依目前方法設定；待確認
-W785-002,Dichlorodifluoromethane,二氯二氟甲烷,Dichlorodifluoromethane,,TARGET,W785-001,2,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-003,Chloromethane,氯甲烷,Chloromethane,,TARGET,W785-001,3,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-004,Vinyl chloride,氯乙烯,Vinyl chloride,,TARGET,W785-001,4,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-005,"1,3-Butadiene","1,3-丁二烯","1,3-Butadiene",,TARGET,W785-001,5,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-006,Bromomethane,溴甲烷,Bromomethane,,TARGET,W785-001,6,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-007,Chloroethane,氯乙烷,Chloroethane,,TARGET,W785-001,7,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-008,Trichlorofluoromethane,三氯一氟甲烷,Trichlorofluoromethane,,TARGET,W785-001,8,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-009,"1,1-Dichloroethene","1,1-二氯乙烯","1,1-Dichloroethene",,TARGET,W785-001,9,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-010,Methylene chloride,二氯甲烷,Methylene chloride,,TARGET,W785-001,10,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-011,Methyl-t-butyl Ether,甲基第三丁基醚,Methyl-t-butyl Ether,,TARGET,W785-001,11,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-012,"trans-1,2-Dichloroethene","反-1,2-二氯乙烯","trans-1,2-Dichloroethene",,TARGET,W785-001,12,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-013,"1,1-Dichloroethane","1,1-二氯乙烷","1,1-Dichloroethane",,TARGET,W785-001,13,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-014,"2,2-Dichloropropane","2,2-二氯丙烷","2,2-Dichloropropane",,TARGET,W785-001,14,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-015,"cis-1,2-Dichloroethene","順-1,2-二氯乙烯","cis-1,2-Dichloroethene",,TARGET,W785-001,15,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-016,Bromochloromethane,溴氯甲烷,Bromochloromethane,,TARGET,W785-001,16,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-017,Chloroform,三氯甲烷(氯仿),Chloroform,,TARGET,W785-001,17,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-018,"1,1,1-Trichloroethane","1,1,1-三氯乙烷","1,1,1-Trichloroethane",,TARGET,W785-001,18,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-019,Carbon tetrachloride,四氯化碳,Carbon tetrachloride,,TARGET,W785-001,19,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-020,"1,1-Dichloropropene","1,1-二氯丙烯","1,1-Dichloropropene",,TARGET,W785-001,20,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-021,Benzene,苯,Benzene,,TARGET,W785-001,21,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-022,"1,2-Dichloroethane","1,2-二氯乙烷","1,2-Dichloroethane",,TARGET,W785-001,22,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-023,Trichloroethene,三氯乙烯,Trichloroethene,,TARGET,W785-001,23,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-024,"1,2-Dichloropropane","1,2-二氯丙烷","1,2-Dichloropropane",,TARGET,W785-001,24,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-025,Dibromomethane,二溴甲烷,Dibromomethane,,TARGET,W785-001,25,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-026,Bromodichloromethane,一溴二氯甲烷,Bromodichloromethane,,TARGET,W785-001,26,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-027,"cis-1,3-Dichloropropene","順-1,3-二氯丙烯","cis-1,3-Dichloropropene",,TARGET,W785-001,27,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-028,Toluene,甲苯,Toluene,,TARGET,W785-001,28,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-029,"trans-1,3-Dichloropropene","反-1,3-二氯丙烯","trans-1,3-Dichloropropene",,TARGET,W785-001,29,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-030,"1,1,2-Trichloroethane","1,1,2-三氯乙烷","1,1,2-Trichloroethane",,TARGET,W785-001,30,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-031,Tetrachloroethene,四氯乙烯,Tetrachloroethene,,TARGET,W785-001,31,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-032,"1,3-Dichloropropane","1,3-二氯丙烷","1,3-Dichloropropane",,TARGET,W785-001,32,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-033,Dibromochloromethane,二溴一氯甲烷,Dibromochloromethane,,TARGET,W785-001,33,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-034,"1,2-Dibromoethane","1,2-二溴乙烷","1,2-Dibromoethane",,TARGET,W785-001,34,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-035,Chlorobenzene,氯苯,Chlorobenzene,,TARGET,W785-001,35,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-036,Ethylbenzene,乙苯,Ethylbenzene,,TARGET,W785-001,36,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-037,"1,1,1,2-Tetrachloroethane","1,1,1,2-四氯乙烷","1,1,1,2-Tetrachloroethane",,TARGET,W785-001,37,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-038,m-Xylene & p-Xylene,間(對)-二甲苯,m-Xylene & p-Xylene,,TARGET,W785-001,38,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-039,o-Xylene,鄰-二甲苯,o-Xylene,,TARGET,W785-001,39,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-040,Styrene,苯乙烯,Styrene,,TARGET,W785-001,40,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-041,Bromoform,三溴甲烷(溴仿),Bromoform,,TARGET,W785-001,41,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-042,Isopropylbenzene,異丙基苯,Isopropylbenzene,,TARGET,W785-001,42,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-043,"1,1,2,2-Tetrachloroethane","1,1,2,2-四氯乙烷","1,1,2,2-Tetrachloroethane",,TARGET,W785-001,43,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-044,Bromobenzene,溴苯,Bromobenzene,,TARGET,W785-001,44,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-045,"1,2,3-Trichloropropane","1,2,3-三氯丙烷","1,2,3-Trichloropropane",,TARGET,W785-001,45,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-046,N-Propylbenzene,正丙基苯,N-Propylbenzene,,TARGET,W785-001,46,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-047,2-Chlorotoluene,2-氯甲苯,2-Chlorotoluene,,TARGET,W785-001,47,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-048,"1,3,5-Trimethylbenzene","1,3,5-三甲基苯","1,3,5-Trimethylbenzene",,TARGET,W785-001,48,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-049,4-Chlorotoluene,4-氯甲苯,4-Chlorotoluene,,TARGET,W785-001,49,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-050,tert-Butylbenzene,"1,1-二甲基-乙基苯(第三丁基苯)",tert-Butylbenzene,,TARGET,W785-001,50,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-051,"1,2,4-Trimethylbenzene","1,2,4-三甲基苯","1,2,4-Trimethylbenzene",,TARGET,W785-001,51,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-052,sec-Butylbenzene,1-甲基-丙基苯(第二丁基苯),sec-Butylbenzene,,TARGET,W785-001,52,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-053,4-Isopropyltoluene,對-異丙基甲苯(4-異丙基甲苯),4-Isopropyltoluene,,TARGET,W785-001,53,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-054,"1,3-Dichlorobenzene","1,3-二氯苯","1,3-Dichlorobenzene",,TARGET,W785-001,54,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-055,"1,4-Dichlorobenzene","1,4-二氯苯","1,4-Dichlorobenzene",,TARGET,W785-001,55,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-056,n-Butylbenzene,正丁基苯,n-Butylbenzene,,TARGET,W785-001,56,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-057,"1,2-Dichlorobenzene","1,2-二氯苯","1,2-Dichlorobenzene",,TARGET,W785-001,57,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-058,"1,2-Dibromo-3-chloropropane","1,2-二溴-3-氯丙烷","1,2-Dibromo-3-chloropropane",,TARGET,W785-001,58,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-059,"1,3,5-Trichlorobenzene","1,3,5-三氯苯","1,3,5-Trichlorobenzene",,TARGET,W785-001,59,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-060,"1,2,4-Trichlorobenzene","1,2,4-三氯苯","1,2,4-Trichlorobenzene",,TARGET,W785-001,60,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-061,Hexachlorobutadiene,六氯丁二烯,Hexachlorobutadiene,,TARGET,W785-001,61,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-062,Naphthalene,萘,Naphthalene,,TARGET,W785-001,62,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-063,"1,2,3-Trichlorobenzene","1,2,3-三氯苯","1,2,3-Trichlorobenzene",,TARGET,W785-001,63,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
-W785-064,4-Bromofluorobenzene,,4-Bromofluorobenzene,,SS,W785-001,64,,Y,PENDING,IS/SS 角色依目前方法設定；待確認
-W785-065,"1,2-Dichlorobenzene-D4",,"1,2-Dichlorobenzene-D4",,SS,W785-001,65,,Y,PENDING,IS/SS 角色依目前方法設定；待確認
+﻿METHOD_CODE,COMPOUND_ID,AGILENT_NAME,CHINESE_NAME,ENGLISH_NAME,CAS_NO,COMPOUND_ROLE,CAL_START_STD,CAL_CONC_FACTOR,IS_COMPOUND_ID,NIEA_ORDER,LIMS_EXAMNO,ACTIVE,REVIEW_STATUS,REMARK
+W785,W785-001,Fluorobenzene,,Fluorobenzene,,IS,1,1,,1,,Y,APPROVED,IS/SS 角色依目前方法設定；待確認
+W785,W785-002,Dichlorodifluoromethane,二氯二氟甲烷,Dichlorodifluoromethane,,TARGET,2,1,W785-001,2,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-003,Chloromethane,氯甲烷,Chloromethane,,TARGET,2,1,W785-001,3,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-004,Vinyl chloride,氯乙烯,Vinyl chloride,,TARGET,1,1,W785-001,4,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-005,"1,3-Butadiene","1,3-丁二烯","1,3-Butadiene",,TARGET,2,1,W785-001,5,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-006,Bromomethane,溴甲烷,Bromomethane,,TARGET,2,1,W785-001,6,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-007,Chloroethane,氯乙烷,Chloroethane,,TARGET,2,1,W785-001,7,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-008,Trichlorofluoromethane,三氯一氟甲烷,Trichlorofluoromethane,,TARGET,2,1,W785-001,8,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-009,"1,1-Dichloroethene","1,1-二氯乙烯","1,1-Dichloroethene",,TARGET,1,1,W785-001,9,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-010,Methylene chloride,二氯甲烷,Methylene chloride,,TARGET,2,1,W785-001,10,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-011,Methyl-t-butyl Ether,甲基第三丁基醚,Methyl-t-butyl Ether,,TARGET,2,1,W785-001,11,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-012,"trans-1,2-Dichloroethene","反-1,2-二氯乙烯","trans-1,2-Dichloroethene",,TARGET,1,1,W785-001,12,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-013,"1,1-Dichloroethane","1,1-二氯乙烷","1,1-Dichloroethane",,TARGET,1,1,W785-001,13,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-014,"2,2-Dichloropropane","2,2-二氯丙烷","2,2-Dichloropropane",,TARGET,2,1,W785-001,14,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-015,"cis-1,2-Dichloroethene","順-1,2-二氯乙烯","cis-1,2-Dichloroethene",,TARGET,1,1,W785-001,15,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-016,Bromochloromethane,溴氯甲烷,Bromochloromethane,,TARGET,2,1,W785-001,16,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-017,Chloroform,三氯甲烷(氯仿),Chloroform,,TARGET,1,1,W785-001,17,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-018,"1,1,1-Trichloroethane","1,1,1-三氯乙烷","1,1,1-Trichloroethane",,TARGET,1,1,W785-001,18,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-019,Carbon tetrachloride,四氯化碳,Carbon tetrachloride,,TARGET,1,1,W785-001,19,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-020,"1,1-Dichloropropene","1,1-二氯丙烯","1,1-Dichloropropene",,TARGET,2,1,W785-001,20,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-021,Benzene,苯,Benzene,,TARGET,1,1,W785-001,21,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-022,"1,2-Dichloroethane","1,2-二氯乙烷","1,2-Dichloroethane",,TARGET,1,1,W785-001,22,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-023,Trichloroethene,三氯乙烯,Trichloroethene,,TARGET,1,1,W785-001,23,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-024,"1,2-Dichloropropane","1,2-二氯丙烷","1,2-Dichloropropane",,TARGET,2,1,W785-001,24,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-025,Dibromomethane,二溴甲烷,Dibromomethane,,TARGET,2,1,W785-001,25,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-026,Bromodichloromethane,一溴二氯甲烷,Bromodichloromethane,,TARGET,1,1,W785-001,26,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-027,"cis-1,3-Dichloropropene","順-1,3-二氯丙烯","cis-1,3-Dichloropropene",,TARGET,2,1,W785-001,27,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-028,Toluene,甲苯,Toluene,,TARGET,1,1,W785-001,28,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-029,"trans-1,3-Dichloropropene","反-1,3-二氯丙烯","trans-1,3-Dichloropropene",,TARGET,2,1,W785-001,29,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-030,"1,1,2-Trichloroethane","1,1,2-三氯乙烷","1,1,2-Trichloroethane",,TARGET,1,1,W785-001,30,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-031,Tetrachloroethene,四氯乙烯,Tetrachloroethene,,TARGET,1,1,W785-001,31,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-032,"1,3-Dichloropropane","1,3-二氯丙烷","1,3-Dichloropropane",,TARGET,2,1,W785-001,32,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-033,Dibromochloromethane,二溴一氯甲烷,Dibromochloromethane,,TARGET,1,1,W785-001,33,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-034,"1,2-Dibromoethane","1,2-二溴乙烷","1,2-Dibromoethane",,TARGET,2,1,W785-001,34,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-035,Chlorobenzene,氯苯,Chlorobenzene,,TARGET,1,1,W785-001,35,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-036,Ethylbenzene,乙苯,Ethylbenzene,,TARGET,1,1,W785-001,36,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-037,"1,1,1,2-Tetrachloroethane","1,1,1,2-四氯乙烷","1,1,1,2-Tetrachloroethane",,TARGET,2,1,W785-001,37,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-038,m-Xylene & p-Xylene,間(對)-二甲苯,m-Xylene & p-Xylene,,TARGET,1,2,W785-001,38,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-039,o-Xylene,鄰-二甲苯,o-Xylene,,TARGET,1,1,W785-001,39,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-040,Styrene,苯乙烯,Styrene,,TARGET,2,1,W785-001,40,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-041,Bromoform,三溴甲烷(溴仿),Bromoform,,TARGET,1,1,W785-001,41,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-042,Isopropylbenzene,異丙基苯,Isopropylbenzene,,TARGET,2,1,W785-001,42,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-043,"1,1,2,2-Tetrachloroethane","1,1,2,2-四氯乙烷","1,1,2,2-Tetrachloroethane",,TARGET,2,1,W785-001,43,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-044,Bromobenzene,溴苯,Bromobenzene,,TARGET,2,1,W785-001,44,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-045,"1,2,3-Trichloropropane","1,2,3-三氯丙烷","1,2,3-Trichloropropane",,TARGET,1,1,W785-001,45,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-046,N-Propylbenzene,正丙基苯,N-Propylbenzene,,TARGET,2,1,W785-001,46,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-047,2-Chlorotoluene,2-氯甲苯,2-Chlorotoluene,,TARGET,2,1,W785-001,47,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-048,"1,3,5-Trimethylbenzene","1,3,5-三甲基苯","1,3,5-Trimethylbenzene",,TARGET,2,1,W785-001,48,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-049,4-Chlorotoluene,4-氯甲苯,4-Chlorotoluene,,TARGET,2,1,W785-001,49,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-050,tert-Butylbenzene,"1,1-二甲基-乙基苯(第三丁基苯)",tert-Butylbenzene,,TARGET,2,1,W785-001,50,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-051,"1,2,4-Trimethylbenzene","1,2,4-三甲基苯","1,2,4-Trimethylbenzene",,TARGET,2,1,W785-001,51,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-052,sec-Butylbenzene,1-甲基-丙基苯(第二丁基苯),sec-Butylbenzene,,TARGET,2,1,W785-001,52,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-053,4-Isopropyltoluene,對-異丙基甲苯(4-異丙基甲苯),4-Isopropyltoluene,,TARGET,2,1,W785-001,53,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-054,"1,3-Dichlorobenzene","1,3-二氯苯","1,3-Dichlorobenzene",,TARGET,1,1,W785-001,54,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-055,"1,4-Dichlorobenzene","1,4-二氯苯","1,4-Dichlorobenzene",,TARGET,1,1,W785-001,55,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-056,n-Butylbenzene,正丁基苯,n-Butylbenzene,,TARGET,2,1,W785-001,56,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-057,"1,2-Dichlorobenzene","1,2-二氯苯","1,2-Dichlorobenzene",,TARGET,1,1,W785-001,57,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-058,"1,2-Dibromo-3-chloropropane","1,2-二溴-3-氯丙烷","1,2-Dibromo-3-chloropropane",,TARGET,2,1,W785-001,58,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-059,"1,3,5-Trichlorobenzene","1,3,5-三氯苯","1,3,5-Trichlorobenzene",,TARGET,2,1,W785-001,59,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-060,"1,2,4-Trichlorobenzene","1,2,4-三氯苯","1,2,4-Trichlorobenzene",,TARGET,2,1,W785-001,60,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-061,Hexachlorobutadiene,六氯丁二烯,Hexachlorobutadiene,,TARGET,2,1,W785-001,61,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-062,Naphthalene,萘,Naphthalene,,TARGET,2,1,W785-001,62,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-063,"1,2,3-Trichlorobenzene","1,2,3-三氯苯","1,2,3-Trichlorobenzene",,TARGET,2,1,W785-001,63,,Y,APPROVED,中文名稱、CAS、內標對應待核定；不可正式報告
+W785,W785-064,4-Bromofluorobenzene,,4-Bromofluorobenzene,,SS,1,1,W785-001,64,,Y,APPROVED,IS/SS 角色依目前方法設定；待確認
+W785,W785-065,"1,2-Dichlorobenzene-D4",,"1,2-Dichlorobenzene-D4",,SS,1,1,W785-001,65,,Y,APPROVED,IS/SS 角色依目前方法設定；待確認

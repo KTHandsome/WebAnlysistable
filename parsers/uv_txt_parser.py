@@ -16,7 +16,7 @@ ROLE_NAMES = {
     "SAMPLE_BLANK": "樣品 B 空白", "BKA": "A 液空白",
     "BKB": "B 液空白", "ICV": "ICV", "CCV": "CCV", "QC": "QC",
     "DUP": "重複", "MS": "添加", "MSD": "添加重複",
-    "CELL_CHECK": "石英槽比對", "MAX_ABS": "最大吸光值",
+    "CELL_CHECK": "石英槽比對", "MAX_ABS": "PFM",
     "INSTRUMENT_BLANK": "儀器 BLANK", "UNKNOWN": "待辨識",
 }
 
@@ -93,11 +93,11 @@ def _identify(row):
     row.update(role="UNKNOWN", batch="", dilution=1.0, base_id="",
                buffer="", blank_id="", parent_id="", issues=[])
     if label == "PFM":
-        row["role"] = "PFM"
+        row["role"] = "MAX_ABS"
     elif re.fullmatch(r"STD\d+", label) or row["type"].upper() == "STANDARD":
         row["role"] = "STANDARD"
-    elif label in ("石英槽比對", "最大吸光值", "BLANK"):
-        row["role"] = {"石英槽比對": "CELL_CHECK", "最大吸光值": "MAX_ABS", "BLANK": "INSTRUMENT_BLANK"}[label]
+    elif label in ("石英槽比對", "BLANK"):
+        row["role"] = {"石英槽比對": "CELL_CHECK", "BLANK": "INSTRUMENT_BLANK"}[label]
     else:
         sample = re.fullmatch(r"([A-Z]\d{11})(?:\*(\d+(?:\.\d+)?))?(B)?", label)
         qc = re.fullmatch(r"(BKA|BKB|ICV|CCV|QC|DUP|MSD|MS)(?:[_-](\d+))?(?:\*(\d+(?:\.\d+)?))?", label)

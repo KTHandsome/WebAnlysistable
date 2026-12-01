@@ -57,6 +57,10 @@ def default_selected(file, row):
         return False  # Unknown file roles must not auto-include.
     if str(row.get('role') or '').upper() != 'TARGET':
         return False
+    # A true zero-area nondetect may still be reported as <ND.
+    # Never treat a positive-area peak with a missing R.T. as nondetect.
+    if row.get('status') == 'NON_DETECT' and row.get('area') == 0:
+        return True
     if row.get('rt_status') != 'PASS':
         return False
     # Historical pre-05G7 snapshots lack a trusted undiluted concentration class;
