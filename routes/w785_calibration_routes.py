@@ -684,3 +684,65 @@ def revise_source(calibration_id):
     except (W785Error,W785CalculationError,OSError,ValueError) as exc:
         flash('原始資料修正未完成：'+str(exc),'warning')
     return redirect(url_for('w785_calibration_bp.detail',calibration_id=calibration_id)+'#w785-overview')
+
+
+# Stage06B.3A: read-only IS/SS monitoring, same ownership and instrument guards.
+@w785_calibration_bp.route('/analysis/w785/samples/quality', methods=['GET'])
+@login_required
+def samples_quality_index():
+    from services.w785_sample_service import list_batches
+    context = selected_context()
+    actor = get_current_user() or {}
+    user_id = str(actor.get('user_id') or actor.get('employee_id') or '').strip()
+    if not user_id:
+        abort(403)
+    return render_template('methods/w785_quality.html', instrument=context,
+        batches=list_batches(context['instrument_id'], user_id), batch=None,
+        nav_cal_id=None, local_minute=_w785_local_minute, active_page='analysis_method')
+
+
+@w785_calibration_bp.route('/analysis/w785/samples/<batch_id>/quality', methods=['GET'])
+@login_required
+def samples_quality_detail(batch_id):
+    from services.w785_sample_service import get_batch, W785SampleError
+    from services.w785_result_service import list_results
+    from services.w785_calculation_service import calculation_table
+    from services.w785_quality_service import quality_view
+    from database import SessionLocal
+    from sqlalchemy import select
+    import hashlib, json
+    context = selected_context()
+    actor = get_current_user() or {}
+    user_id = str(actor.get('user_id') or actor.get('employee_id') or '').strip()
+    if not user_id:
+        abort(403)
+    try:
+        batch = get_batch(batch_id, context['instrument_id'], user_id)
+        calibration = get_calibration(batch['calibration_id'])
+    except (W785SampleError, W785Error):
+        abort(404)
+    assert_same_instrument(calibration, context)
+    histories = list_results(batch_id, user_id)
+    requested = request.args.get('result_id')
+    history = next((h for h in histories if str(h['result_id']) == requested), None) if requested else (histories[0] if histories else None)
+    if requested and history is None:
+        abort(404)
+    source = None
+    if history:
+        result = history['result']
+        db = SessionLocal()
+        try:
+            row = db.execute(select(calculation_table).where(
+                calculation_table.c.CALIBRATION_ID == batch['calibration_id'],
+                calculation_table.c.SNAPSHOT_ID == result.get('calibration_snapshot_id'))).mappings().first()
+            if row:
+                raw = bytes(row['PAYLOAD'])
+                digest = hashlib.sha256(raw).hexdigest()
+                if digest == row['INPUT_SHA256'] == result.get('calibration_snapshot_sha256'):
+                    source = json.loads(raw.decode('utf-8'))
+        finally:
+            db.close()
+    view = quality_view(batch, history['result'] if history else {}, source)
+    return render_template('methods/w785_quality.html', instrument=context, batch=batch,
+        histories=histories, history=history, quality=view, nav_cal_id=batch['calibration_id'],
+        local_minute=_w785_local_minute, active_page='analysis_method')
