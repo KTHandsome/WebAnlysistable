@@ -346,7 +346,13 @@ def save_snapshot(calibration_id, calculated, actor):
         if db.get_bind().dialect.name != 'sqlite':
             raise W785CalculationError('W785 單筆修正目前只允許開發 SQLite。')
         with db.begin():
-            calculation_revision_table.create(bind=db.get_bind(), checkfirst=True)
+            from services.w785_raw_revision_service import lock_sqlite, source_matches
+            from services.w785_calibration_service import calibration_table
+            lock_sqlite(db)
+            cal = db.execute(select(calibration_table).where(calibration_table.c.CALIBRATION_ID == calibration_id)).mappings().first()
+            if not cal or not source_matches(calculated, json.loads(bytes(cal['PAYLOAD']).decode('utf-8'))):
+                raise W785CalculationError('原始資料已變更，請重新計算。')
+            calculation_revision_table.create(bind=db.connection(), checkfirst=True)
             rows = db.execute(select(calculation_table).where(
                 calculation_table.c.CALIBRATION_ID == calibration_id)).mappings().all()
             if len(rows) > 1:

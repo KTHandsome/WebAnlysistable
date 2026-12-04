@@ -4,6 +4,7 @@ No calibration regression, QA/QC approval or LIMS writes are performed here.
 Python 3.8 / SQLAlchemy 2.0 compatible. Works with the application's SessionLocal bind.
 """
 import hashlib
+import base64
 import json
 import re
 import uuid
@@ -80,7 +81,7 @@ def decode_file(blob, filename):
     raise W785Error(filename + "：不是支援的 Agilent Sample Report 文字格式。")
 
 
-def parse_agilent_report(blob, filename):
+def parse_agilent_report(blob, filename, preserve_bytes=False):
     text = decode_file(blob, filename)
     info = {}
     for line in text.splitlines():
@@ -117,8 +118,11 @@ def parse_agilent_report(blob, filename):
         raise W785Error(filename + "：Peak 明細不存在、重複或過多。")
     if len(peaks) != len({(p['compound'].casefold(), p['quant_ion']) for p in peaks}):
         raise W785Error(filename + "：化合物／定量離子組合重複。")
-    return {"filename": filename, "sha256": hashlib.sha256(blob).hexdigest(),
-            "header": info, "peaks": peaks, "raw_text": text}
+    report = {"filename": filename, "sha256": hashlib.sha256(blob).hexdigest(),
+              "header": info, "peaks": peaks, "raw_text": text}
+    if preserve_bytes:
+        report["raw_bytes_b64"] = base64.b64encode(blob).decode("ascii")
+    return report
 
 
 def prepare_calibration(uploaded_standards, uploaded_icv):
@@ -127,7 +131,7 @@ def prepare_calibration(uploaded_standards, uploaded_icv):
     reports, levels = [], set()
     seen_hash = set()
     for filename, blob in uploaded_standards:
-        report = parse_agilent_report(blob, filename)
+        report = parse_agilent_report(blob, filename, preserve_bytes=True)
         if report['sha256'] in seen_hash:
             raise W785Error("標準檔重複：" + filename)
         seen_hash.add(report['sha256'])
@@ -149,7 +153,7 @@ def prepare_calibration(uploaded_standards, uploaded_icv):
     icv = None
     if uploaded_icv:
         filename, blob = uploaded_icv
-        icv = parse_agilent_report(blob, filename)
+        icv = parse_agilent_report(blob, filename, preserve_bytes=True)
         if {(p['compound'].casefold(), p['quant_ion']) for p in icv['peaks']} != expected:
             raise W785Error(filename + "：ICV 化合物／定量離子清單與標準不一致。")
         if icv['sha256'] in seen_hash:

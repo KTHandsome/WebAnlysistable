@@ -14,6 +14,7 @@ from decimal import Decimal, InvalidOperation
 from sqlalchemy import Column, DateTime, ForeignKey, LargeBinary, MetaData, String, Table, UniqueConstraint, select
 from database import SessionLocal
 from services.w785_calibration_service import W785Error, parse_agilent_report
+from services.w785_sequence_service import parse_acquire_time, build_sequence
 
 metadata = MetaData()
 batch_table = Table(
@@ -111,6 +112,10 @@ def inspect_uploads(uploaded):
         if not name or len(name) > 255 or not name.lower().endswith(('.xls', '.txt')):
             raise W785SampleError('僅接受 Agilent .XLS 或 .TXT 報表。')
         report = parse_agilent_report(blob, name)
+        try:
+            parse_acquire_time(report['header']['acquire time'])
+        except ValueError as exc:
+            raise W785SampleError(name + '：' + str(exc)) from exc
         sha = report['sha256']
         if sha in sha_set:
             raise W785SampleError('同一次上傳含有重複原始檔：' + name)
@@ -188,7 +193,16 @@ def list_batches(instrument_id, actor):
             batch_table.c.INSTRUMENT_ID == instrument_id,
             batch_table.c.CREATED_BY == str(actor),
             batch_table.c.STATUS != 'DELETED').order_by(batch_table.c.CREATED_AT.desc())).mappings().all()
-        return [{k.lower(): v for k, v in row.items()} for row in rows]
+        items = [{k.lower(): v for k, v in row.items()} for row in rows]
+        # Select metadata only; never load raw blobs for the history table.
+        for item in items:
+            cols = [file_table.c[k] for k in ('FILE_ID','FILENAME','SOURCE_SAMPLE_ID','BASE_SAMPLE_ID','ROLE','ACQUIRE_TIME')]
+            records = db.execute(select(*cols).where(file_table.c.BATCH_ID == item['batch_id'])).mappings().all()
+            seq = build_sequence([{k.lower(): v for k,v in f.items()} for f in records])
+            item.update(sequence_date=seq['date'], sequence_start=seq['start'], sequence_end=seq['end'],
+                        sequence_count=len(seq['groups']), sample_count=seq['sample_count'],
+                        sequence_invalid=seq['invalid_count'])
+        return items
     finally:
         db.close()
 
@@ -216,8 +230,11 @@ def get_batch(batch_id, instrument_id, actor):
                 'area': p['area'], 'quant_ion': p['quant_ion']
             } for p in report['peaks']]
             output['files'].append(item)
+        # Preserve original file ordering for calculation snapshot compatibility.
+        # The independent sequence and raw-data browser use parsed acquisition time.
+        output['sequence'] = build_sequence(output['files'])
         groups = {}
-        for item in output['files']:
+        for item in output['sequence']['raw_files']:
             groups.setdefault(item['base_sample_id'], []).append(item)
         output['groups'] = [{'base_sample_id': k, 'files': v} for k, v in groups.items()]
         return output

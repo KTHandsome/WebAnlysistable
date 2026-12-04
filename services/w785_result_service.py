@@ -65,7 +65,12 @@ def _snapshot(calibration_id, snapshot_id):
             calculation_table.c.SNAPSHOT_ID == snapshot_id)).mappings().first()
         if row is None or row['STATUS'] != 'CALCULATED_UNAPPROVED':
             raise W785ResultError('找不到此檢量線的有效試算版本。')
-        return json.loads(bytes(row['PAYLOAD']).decode('utf-8'))
+        raw=bytes(row['PAYLOAD'])
+        if hashlib.sha256(raw).hexdigest()!=row['INPUT_SHA256']:
+            raise W785ResultError('檢量線快照雜湊不符。')
+        snapshot=json.loads(raw.decode('utf-8'))
+        snapshot['_source_snapshot_sha256']=row['INPUT_SHA256']
+        return snapshot
     finally:
         db.close()
 
@@ -303,6 +308,7 @@ def calculate_batch(batch, snapshot, snapshot_id, control_csv=None, compound_csv
     return dict(format_version=2, status='SAMPLE_CALCULATED_UNAPPROVED', approval_enabled=False,
         batch_id=batch['batch_id'], calibration_id=batch['calibration_id'],
         calibration_snapshot_id=snapshot_id, calibration_snapshot_status=snapshot['status'],
+        calibration_snapshot_sha256=snapshot.get('_source_snapshot_sha256'),
         instrument_id=batch['instrument_id'], created_at=datetime.utcnow().isoformat(),
         control_context={'year':str(ctrl_year or ''),'category':str(category or ''),
             'control_file':str(control_csv or '' ).rsplit('/',1)[-1].rsplit('\\',1)[-1]},
@@ -330,6 +336,11 @@ def save_result(batch_id, calibration_snapshot_id, result, actor):
     db = SessionLocal()
     try:
         with db.begin():
+            from services.w785_raw_revision_service import lock_sqlite
+            lock_sqlite(db)
+            row = db.execute(select(calculation_table).where(calculation_table.c.SNAPSHOT_ID==calibration_snapshot_id,calculation_table.c.CALIBRATION_ID==result.get('calibration_id'))).mappings().first()
+            if not row or row['STATUS']!='CALCULATED_UNAPPROVED' or row['INPUT_SHA256']!=result.get('calibration_snapshot_sha256') or hashlib.sha256(bytes(row['PAYLOAD'])).hexdigest()!=row['INPUT_SHA256']:
+                raise W785ResultError('檢量線版本已變更，請重新試算。')
             # Compare semantic data; historical Stage05A/E stored timestamped hashes.
             # This also prevents new duplicates of older versions where all scientific
             # output is identical except the creation timestamp.
@@ -342,6 +353,13 @@ def save_result(batch_id, calibration_snapshot_id, result, actor):
                 old = json.loads(bytes(row['PAYLOAD']).decode('utf-8'))
                 if _semantic_hash(old) == digest:
                     return str(row['RESULT_ID']), False
+                # Legacy rows lack the new binding hash. Existing sample references
+                # already prevent changes to the stable calibration snapshot.
+                if 'calibration_snapshot_sha256' not in old:
+                    comparable = dict(result)
+                    comparable.pop('calibration_snapshot_sha256', None)
+                    if _semantic_hash(old) == _semantic_hash(comparable):
+                        return str(row['RESULT_ID']), False
             db.execute(result_table.insert().values(
                 RESULT_ID=ident, BATCH_ID=batch_id,
                 CALIBRATION_SNAPSHOT_ID=calibration_snapshot_id,

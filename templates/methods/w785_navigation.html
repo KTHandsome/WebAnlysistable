@@ -1,0 +1,23 @@
+<style>
+.w785-shared-nav{box-sizing:border-box;background:#eef5f6;border:1px solid #cbdce1;border-radius:10px;padding:12px;position:sticky;top:16px;min-width:0;text-align:left}
+.w785-shared-nav details{display:block;margin:0;padding:0;border:0}
+.w785-shared-nav details+details{border-top:1px solid #ccdfe3;margin-top:10px;padding-top:5px}
+.w785-shared-nav summary{display:list-item;list-style:revert;text-align:left;font-size:13px;font-weight:700;cursor:pointer;padding:10px 5px;color:#235669;line-height:1.4}
+.w785-shared-nav a{display:block;font-size:12px;font-weight:400;line-height:1.4;text-align:left;color:#2d5966;text-decoration:none;padding:9px 9px 9px 13px;border-radius:7px;margin:0;border:0;white-space:nowrap}
+.w785-shared-nav a.active,.w785-shared-nav a.is-current,.w785-shared-nav a[aria-current="page"]{background:#d8e9e9;color:#145b69;font-weight:700}
+.w785-shared-nav a:hover,.w785-shared-nav a:focus-visible{background:#e0eeee;color:#145b69}
+@media(max-width:900px){.w785-shared-nav{position:static}}
+</style>
+<nav class="w785-shared-nav" aria-label="W785 功能導覽">
+  <details open><summary>1. 檢量線</summary>
+    {% for tab, label in [('overview','1-1　檢量線概要'),('rf','1-2　檢量線 RF'),('rt','1-3　檢量線 R.T.'),('icv','1-4　檢量線確認')] %}
+      {% if nav_page != 'calibration' or selected or tab == 'overview' %}
+      <a href="{% if nav_page == 'calibration' %}#w785-{{ tab }}{% else %}{{ url_for('w785_calibration_bp.detail', calibration_id=nav_cal_id) if nav_cal_id else url_for('w785_calibration_bp.index') }}#w785-{{ tab }}{% endif %}"{% if nav_page == 'calibration' %} data-w785-tab="{{ tab }}"{% if tab == 'overview' %} aria-current="page"{% endif %}{% endif %}>{{ label }}</a>
+      {% endif %}
+    {% endfor %}
+  </details>
+  <details open><summary>2. 樣品及 QAQC</summary>
+    <a href="{{ url_for('w785_calibration_bp.samples_index') }}#w785s-upload"{% if nav_page == 'samples' %} data-w785s-nav="upload" class="{{ 'active' if not batch else '' }}"{% endif %}>2-1　樣品匯入</a>
+    <a href="{{ url_for('w785_calibration_bp.samples_index') }}#w785s-history"{% if nav_page == 'samples' %} data-w785s-nav="history" class="{{ 'active' if batch else '' }}"{% endif %}>2-2　樣品批次</a>
+  </details>
+</nav>

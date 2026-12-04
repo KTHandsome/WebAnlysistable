@@ -1,0 +1,17 @@
+{% set seq = batch.sequence %}
+<div class="w785s-grid sequence-summary">
+  <div class="w785s-meta"><small>分析日期（首筆）</small><strong>{{ seq.date }}</strong></div>
+  <div class="w785s-meta"><small>首筆／末筆 Acquire Time</small><strong>{{ seq.start }}<br>{{ seq.end }}</strong></div>
+  <div class="w785s-meta"><small>正式樣品／原始檔／分析子批次</small><strong>{{ seq.sample_count }} 個／{{ seq.file_count }} 份／{{ seq.groups|length }} 批</strong></div>
+</div>
+<p class="w785s-help">依儀器表頭 Acquire Time（原始當地時間，未轉 UTC）排序。起迄為首、末筆量測的 Acquire Time，不是儀器實際完成時間。每批最多 10 個不同正式樣品；同原樣多次量測僅列首筆，全部量測保留。子批次及共用 CCV 為暫定序列，不代表 QA/QC 涵蓋或核定。</p>
+{% if seq.warnings %}<div class="w785s-note"><strong>待核對事項</strong><ul>{% for warning in seq.warnings %}<li>{{ warning }}</li>{% endfor %}</ul></div>{% endif %}
+{% for group in seq.groups %}
+<section class="sequence-group w785s-card">
+  <h3>{{ group.name }}｜正式樣品 {{ group.sample_count }} / 10</h3>
+  <p class="w785s-help">分析日期：{{ group.date }}　｜　起迄：{{ group.start }} ～ {{ group.end }}<br>歸屬本批原始檔：{{ group.file_count }} 份；其中 QAQC：{{ group.qa_count }} 份（不含跨批參照）</p>
+  <div class="w785s-scroll"><table class="w785s-table sequence-table"><thead><tr><th scope="col">序號</th><th scope="col">分析時間</th><th scope="col">樣品編號</th><th scope="col">類型</th><th scope="col">量測數／註記</th></tr></thead><tbody>
+    {% for row in group.rows %}<tr><td>{{ '%02d'|format(row.number) }}</td><td>{{ row.time }}</td><td title="原始 Sample ID：{{ row.source_sample_id }}；{{ row.filename }}">{{ row.sample_id }}</td><td>{{ row.role }}</td><td>{% if row.shared %}前批 CCV 參照（涵蓋待確認）{% elif row.role == 'SAMPLE' %}{{ row.measurement_count }} 份{% else %}1 份{% endif %}</td></tr>{% endfor %}
+  </tbody></table></div>
+</section>
+{% else %}<p class="w785s-small">尚無可確定的分析序列。請核對原始量測時間。</p>{% endfor %}

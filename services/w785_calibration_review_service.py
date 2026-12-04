@@ -72,7 +72,10 @@ def _evaluate(snapshot, calibration):
     from flask import current_app, has_app_context
     from services.compound_map_review_service import current, evidence, CompoundReviewError
 
+    from services.w785_raw_revision_service import source_matches
     problems = []
+    if not source_matches(snapshot, calibration):
+        problems.append("計算快照與目前原始資料不一致，請重新計算")
     if snapshot.get('status') != 'CALCULATED_UNAPPROVED' or snapshot.get('approval_enabled') is not False:
         problems.append('計算快照不是原始未核定試算狀態')
     if snapshot.get('acquisition_mode') != calibration.get('acquisition_mode'):
@@ -255,7 +258,7 @@ def _revocation_requester(db, calibration_id, snapshot_id):
     )).order_by(review_table.c.CREATED_AT.desc()).limit(1)).scalar()
 
 
-def transition(calibration_id, snapshot_id, action, user_id, user_name, reviewer=False, reason=''):
+def transition(calibration_id, snapshot_id, action, user_id, user_name, reviewer=False, reason='', expected_sha256=None):
     user_id = _id(user_id)
     user_name = _name(user_name, user_id)
     reason = str(reason or '').strip()
@@ -279,7 +282,11 @@ def transition(calibration_id, snapshot_id, action, user_id, user_name, reviewer
         _check_sqlite(db)
         # Single SQLite write transaction; conditional UPDATE protects stale submissions.
         with db.begin():
+            from services.w785_raw_revision_service import lock_sqlite, source_matches
+            lock_sqlite(db)
             row = _get_row(db, calibration_id, snapshot_id)
+            if expected_sha256 is not None and row['INPUT_SHA256'] != expected_sha256:
+                raise W785ReviewError("計算版本已更新，請重新整理。")
             if row['STATUS'] != expected:
                 raise W785ReviewError('計算版本狀態已變更，請重新整理。')
             if hashlib.sha256(bytes(row['PAYLOAD'])).hexdigest() != row['INPUT_SHA256']:
@@ -318,6 +325,8 @@ def transition(calibration_id, snapshot_id, action, user_id, user_name, reviewer
                     if refs:
                         raise W785ReviewError('此版本已有 ' + str(refs) + ' 筆樣品試算引用；請先完成受影響樣品處置，不允許直接撤銷。')
             data = json.loads(bytes(row['PAYLOAD']).decode('utf-8'))
+            if action in ('SUBMIT','APPROVE') and not source_matches(data,json.loads(bytes(cal['PAYLOAD']).decode('utf-8'))):
+                raise W785ReviewError('原始資料已更新，禁止送審或核定舊版。')
             if action == 'APPROVE':
                 # An approval of any other snapshot for the same calibration is prohibited.
                 already = db.execute(select(calculation_table.c.SNAPSHOT_ID).where(and_(
