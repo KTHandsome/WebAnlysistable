@@ -43,7 +43,7 @@ h1{font-size:23px;margin:12px 0;text-align:center}h3{font-size:17px;margin:8px 0
 .sequence-group{margin:18px 0}
 .w785s-table{border-collapse:collapse;width:100%;font-size:12px;table-layout:fixed}
 .w785s-table th,.w785s-table td{border:1px solid #aab7be;padding:5px 6px;text-align:left;overflow-wrap:anywhere}
-.w785s-table th{background:#eaf0f2}
+.w785s-table th{background:transparent}
 .w785s-table th:first-child,.w785s-table td:first-child{text-align:center}
 .w785s-table td:nth-child(2){white-space:nowrap}
 .print-actions{display:flex;gap:10px;margin-bottom:16px;align-items:center;flex-wrap:wrap}
@@ -59,7 +59,7 @@ h1{font-size:23px;margin:12px 0;text-align:center}h3{font-size:17px;margin:8px 0
   tr{break-inside:avoid;page-break-inside:avoid}
   h3{break-after:avoid;page-break-after:avoid}
   .sequence-group+.sequence-group{break-before:page;page-break-before:always}
-  .w785s-table th{background:#eee;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+  .w785s-table th{background:transparent;color:#000}
 }
 </style></head><body>
 <div class="print-actions"><button type="button" onclick="window.print()">列印／另存 PDF</button><span class="w785s-small">列印請使用新版 Edge／Chrome，並關閉瀏覽器內建頁首及頁尾。</span></div>
@@ -67,11 +67,7 @@ h1{font-size:23px;margin:12px 0;text-align:center}h3{font-size:17px;margin:8px 0
 <h1>{{ report_setting.FORM_TITLE }}</h1><p class="draft">分析序列草稿－尚未核定，非正式檢驗紀錄</p>
 <div class="identity">批次名稱：{{ batch.batch_label }}<br>儀器：{{ instrument.instrument_id }}｜{{ instrument.instrument_model }}<br>檢量線名稱：{{ calibration_label }}</div>
 {% set seq = batch.sequence %}
-<div class="w785s-grid sequence-summary">
-  <div class="w785s-meta"><small>分析日期（首筆）</small><strong>{{ seq.date }}</strong></div>
-  <div class="w785s-meta"><small>首筆／末筆 Acquire Time</small><strong>{{ seq.start }}<br>{{ seq.end }}</strong></div>
-  <div class="w785s-meta"><small>正式樣品／分析子批次</small><strong>{{ seq.sample_count }} 個／{{ seq.groups|length }} 批</strong></div>
-</div>
+
 {% if seq.warnings %}<div class="w785s-note"><strong>待核對事項</strong><ul>{% for warning in seq.warnings %}<li>{{ warning }}</li>{% endfor %}</ul></div>{% endif %}
 {% for group in seq.groups %}
 <section class="sequence-group">

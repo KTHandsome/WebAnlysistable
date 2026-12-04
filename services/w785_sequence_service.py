@@ -55,7 +55,7 @@ def build_sequence(files):
             parents[f['base_sample_id']] = len(first) // LIMIT
             first.append(i)
     total = len({f['base_sample_id'] for f in files if f['role'] == 'SAMPLE'})
-    result = dict(version='06A.1', sample_count=total, file_count=len(files),
+    result = dict(version='06B.2', sample_count=total, file_count=len(files),
                   qa_count=sum(f['role'] != 'SAMPLE' for f in files), groups=[], warnings=warnings,
                   raw_files=valid + invalid, invalid_count=len(invalid),
                   date=valid[0]['_dt'].date().isoformat() if valid and not invalid else '—',
@@ -116,7 +116,38 @@ def build_sequence(files):
         result['groups'].append(dict(name='BATCH%d' % (g+1), sample_count=len(counts),
             file_count=len(indices), qa_count=sum(valid[i]['role'] != 'SAMPLE' for i in indices),
             start=valid[all_indices[0]]['time_display'], end=valid[all_indices[-1]]['time_display'],
-            date=valid[all_indices[0]]['_dt'].date().isoformat(), rows=rows))
+            date=valid[all_indices[0]]['_dt'].date().isoformat(), rows=rows,
+            owned_file_ids=[str(valid[i]['file_id']) for i in indices],
+            shared_file_ids=[str(valid[i]['file_id']) for i in sorted(refs-set(indices))]))
     if any(a['end'] > b['start'] for a,b in zip(result['groups'], result['groups'][1:])):
         warnings.append('子批次量測時間有重疊（可能為延後稀釋或品管量測）；不可由時間範圍直接推定 CCV 涵蓋。')
     return result
+
+
+def calculation_membership(sequence):
+    """JSON-only projection; all primary owners, including omitted dilution rows."""
+    return dict(version=sequence['version'], warnings=list(sequence['warnings']),
+                invalid_count=sequence['invalid_count'], groups=[
+        {k: g[k] for k in ('name','sample_count','file_count','qa_count','date','start','end','owned_file_ids','shared_file_ids')}
+        for g in sequence['groups']])
+
+
+def calculation_view(result, sequence):
+    """Never mutate saved data. Legacy projections are explicitly not frozen evidence."""
+    frozen = result.get('sequence_membership')
+    membership = frozen if frozen is not None else calculation_membership(sequence)
+    files = result.get('files') or []
+    by_id = {str(f['file_id']): f for f in files}
+    groups = membership.get('groups') or []
+    owners = [i for g in groups for i in g['owned_file_ids']]
+    valid = (len(by_id)==len(files) and len(owners)==len(set(owners))
+             and set(owners)==set(by_id) and bool(groups)
+             and all(i in by_id and by_id[i]['role']=='CCV' and i not in g['owned_file_ids']
+                     for g in groups for i in g['shared_file_ids']))
+    if not valid:
+        return dict(frozen=False, valid=False, warnings=membership.get('warnings',[]),
+                    groups=[dict(name='未分組／待核對', files=files, shared=[], sample_count=None)])
+    owner_by_id = {i:g['name'] for g in groups for i in g['owned_file_ids']}
+    return dict(frozen=frozen is not None, valid=True, warnings=membership.get('warnings',[]), groups=[
+        dict(g, files=[by_id[i] for i in g['owned_file_ids']],
+             shared=[dict(file=by_id[i], owner=owner_by_id[i]) for i in g['shared_file_ids']]) for g in groups])

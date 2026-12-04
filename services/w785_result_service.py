@@ -63,13 +63,14 @@ def _snapshot(calibration_id, snapshot_id):
         row = db.execute(select(calculation_table).where(
             calculation_table.c.CALIBRATION_ID == calibration_id,
             calculation_table.c.SNAPSHOT_ID == snapshot_id)).mappings().first()
-        if row is None or row['STATUS'] != 'CALCULATED_UNAPPROVED':
+        if row is None or row['STATUS'] not in ('CALCULATED_UNAPPROVED', 'APPROVED'):
             raise W785ResultError('找不到此檢量線的有效試算版本。')
         raw=bytes(row['PAYLOAD'])
         if hashlib.sha256(raw).hexdigest()!=row['INPUT_SHA256']:
             raise W785ResultError('檢量線快照雜湊不符。')
         snapshot=json.loads(raw.decode('utf-8'))
         snapshot['_source_snapshot_sha256']=row['INPUT_SHA256']
+        snapshot['_source_review_status']=row['STATUS']
         return snapshot
     finally:
         db.close()
@@ -77,11 +78,11 @@ def _snapshot(calibration_id, snapshot_id):
 def list_calibration_snapshots(calibration_id):
     db = SessionLocal()
     try:
-        rows = db.execute(select(calculation_table.c.SNAPSHOT_ID, calculation_table.c.CREATED_AT).where(
+        rows = db.execute(select(calculation_table.c.SNAPSHOT_ID, calculation_table.c.CREATED_AT, calculation_table.c.STATUS).where(
             calculation_table.c.CALIBRATION_ID == calibration_id,
-            calculation_table.c.STATUS == 'CALCULATED_UNAPPROVED').order_by(
+            calculation_table.c.STATUS.in_(['CALCULATED_UNAPPROVED', 'APPROVED'])).order_by(
             calculation_table.c.CREATED_AT.desc())).all()
-        return [{'id': row[0], 'created_at': row[1]} for row in rows]
+        return [{'id': row[0], 'created_at': row[1], 'status': row[2]} for row in rows]
     finally:
         db.close()
 
@@ -305,9 +306,13 @@ def calculate_batch(batch, snapshot, snapshot_id, control_csv=None, compound_csv
             check_error_limit_pct=ccv_error_limit if quality_role in ('CCV','CCC') else None,
             blank_mdl_status='依年度管制逐項判定；未取得有效 MDL 的化合物仍待核對' if quality_role in ('BK','ICBK','CCBK') else None,
             results=rows))
-    return dict(format_version=2, status='SAMPLE_CALCULATED_UNAPPROVED', approval_enabled=False,
+    from services.w785_sequence_service import build_sequence, calculation_membership
+    membership = calculation_membership(build_sequence(files))
+    if not membership['groups']:
+        raise W785ResultError('分析序列無法建立，請先核對原始分析時間。')
+    return dict(format_version=3, sequence_membership=membership, status='SAMPLE_CALCULATED_UNAPPROVED', approval_enabled=False,
         batch_id=batch['batch_id'], calibration_id=batch['calibration_id'],
-        calibration_snapshot_id=snapshot_id, calibration_snapshot_status=snapshot['status'],
+        calibration_snapshot_id=snapshot_id, calibration_snapshot_status=snapshot.get('_source_review_status', snapshot['status']),
         calibration_snapshot_sha256=snapshot.get('_source_snapshot_sha256'),
         instrument_id=batch['instrument_id'], created_at=datetime.utcnow().isoformat(),
         control_context={'year':str(ctrl_year or ''),'category':str(category or ''),
@@ -339,7 +344,7 @@ def save_result(batch_id, calibration_snapshot_id, result, actor):
             from services.w785_raw_revision_service import lock_sqlite
             lock_sqlite(db)
             row = db.execute(select(calculation_table).where(calculation_table.c.SNAPSHOT_ID==calibration_snapshot_id,calculation_table.c.CALIBRATION_ID==result.get('calibration_id'))).mappings().first()
-            if not row or row['STATUS']!='CALCULATED_UNAPPROVED' or row['INPUT_SHA256']!=result.get('calibration_snapshot_sha256') or hashlib.sha256(bytes(row['PAYLOAD'])).hexdigest()!=row['INPUT_SHA256']:
+            if not row or row['STATUS'] not in ('CALCULATED_UNAPPROVED','APPROVED') or row['STATUS']!=result.get('calibration_snapshot_status') or row['INPUT_SHA256']!=result.get('calibration_snapshot_sha256') or hashlib.sha256(bytes(row['PAYLOAD'])).hexdigest()!=row['INPUT_SHA256']:
                 raise W785ResultError('檢量線版本已變更，請重新試算。')
             # Compare semantic data; historical Stage05A/E stored timestamped hashes.
             # This also prevents new duplicates of older versions where all scientific

@@ -1,10 +1,4 @@
 {% set seq = batch.sequence %}
-<div class="w785s-grid sequence-summary">
-  <div class="w785s-meta"><small>分析日期（首筆）</small><strong>{{ seq.date }}</strong></div>
-  <div class="w785s-meta"><small>首筆／末筆 Acquire Time</small><strong>{{ seq.start }}<br>{{ seq.end }}</strong></div>
-  <div class="w785s-meta"><small>正式樣品／原始檔／分析子批次</small><strong>{{ seq.sample_count }} 個／{{ seq.file_count }} 份／{{ seq.groups|length }} 批</strong></div>
-</div>
-<p class="w785s-help">依儀器表頭 Acquire Time（原始當地時間，未轉 UTC）排序。起迄為首、末筆量測的 Acquire Time，不是儀器實際完成時間。每批最多 10 個不同正式樣品；同原樣多次量測僅列首筆，全部量測保留。子批次及共用 CCV 為暫定序列，不代表 QA/QC 涵蓋或核定。</p>
 {% if seq.warnings %}<div class="w785s-note"><strong>待核對事項</strong><ul>{% for warning in seq.warnings %}<li>{{ warning }}</li>{% endfor %}</ul></div>{% endif %}
 {% for group in seq.groups %}
 <section class="sequence-group w785s-card">

@@ -19,5 +19,6 @@
   <details open><summary>2. 樣品及 QAQC</summary>
     <a href="{{ url_for('w785_calibration_bp.samples_index') }}#w785s-upload"{% if nav_page == 'samples' %} data-w785s-nav="upload" class="{{ 'active' if not batch else '' }}"{% endif %}>2-1　樣品匯入</a>
     <a href="{{ url_for('w785_calibration_bp.samples_index') }}#w785s-history"{% if nav_page == 'samples' %} data-w785s-nav="history" class="{{ 'active' if batch else '' }}"{% endif %}>2-2　樣品批次</a>
+    <a href="{% if nav_page in ['samples','calculation'] and batch %}{{ url_for('w785_calibration_bp.samples_calculation_detail', batch_id=batch.batch_id) }}{% else %}{{ url_for('w785_calibration_bp.samples_calculation_index') }}{% endif %}"{% if nav_page == 'calculation' %} class="active" aria-current="page"{% endif %}>2-3　樣品計算</a>
   </details>
 </nav>

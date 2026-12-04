@@ -3,6 +3,7 @@
 Selection is NOT analytical approval or LIMS export authorization.
 """
 import uuid
+import math
 from datetime import datetime
 from sqlalchemy import Table, Column, MetaData, String, DateTime, select, and_
 from database import SessionLocal
@@ -57,6 +58,15 @@ def default_selected(file, row):
         return False  # Unknown file roles must not auto-include.
     if str(row.get('role') or '').upper() != 'TARGET':
         return False
+    # Stage06B.1A: diluted samples default to measured RT-pass targets only.
+    try:
+        factor = float(file.get('factor', 1))
+    except (TypeError, ValueError, OverflowError):
+        return False
+    if not math.isfinite(factor) or factor < 1:
+        return False
+    if factor > 1:
+        return row.get('rt_status') == 'PASS' and row.get('status') != 'MISSING' and row.get('area') is not None and row.get('area') > 0
     # A true zero-area nondetect may still be reported as <ND.
     # Never treat a positive-area peak with a missing R.T. as nondetect.
     if row.get('status') == 'NON_DETECT' and row.get('area') == 0:
@@ -90,7 +100,7 @@ def update_selection(result_id, file_id, actor, rows, selected_keys, reason):
     ensure_schema()
     reason = str(reason or '').strip()[:240]
     if any(key in selected_keys and not initial for key, _examno, initial in rows) and not reason:
-        raise W785SelectionError('勾選低於限值或異常測項時，必須填寫原因。')
+        raise W785SelectionError('勾選非預設出具測項時，必須填寫原因。')
     now=datetime.utcnow()
     db=SessionLocal()
     count=0

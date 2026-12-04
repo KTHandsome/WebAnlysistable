@@ -239,6 +239,16 @@ def calculate_calibration(calibration_id):
 @w785_calibration_bp.route('/analysis/w785/samples', methods=['GET'])
 @login_required
 def samples_index():
+    return _samples_index_view(False)
+
+
+@w785_calibration_bp.route('/analysis/w785/samples/calculations', methods=['GET'])
+@login_required
+def samples_calculation_index():
+    return _samples_index_view(True)
+
+
+def _samples_index_view(calculation_page):
     from services.w785_sample_service import list_batches
     context = selected_context()
     actor = get_current_user() or {}
@@ -250,6 +260,7 @@ def samples_index():
     batches = list_batches(context['instrument_id'], user_id)
     return render_template('methods/w785_samples.html', instrument=context,
         calibrations=calibrations, batches=batches, batch=None,
+        calculation_page=calculation_page, local_minute=_w785_local_minute,
         selected_calibration_id=session.get('w785_selected_calibration_id')
             if session.get('w785_selected_instrument_id') == context['instrument_id'] else None,
         csrf_token=_csrf(), active_page='analysis_method')
@@ -297,6 +308,16 @@ def samples_import():
 @w785_calibration_bp.route('/analysis/w785/samples/<batch_id>', methods=['GET'])
 @login_required
 def samples_detail(batch_id):
+    return _samples_detail_view(batch_id, False)
+
+
+@w785_calibration_bp.route('/analysis/w785/samples/<batch_id>/calculation', methods=['GET'])
+@login_required
+def samples_calculation_detail(batch_id):
+    return _samples_detail_view(batch_id, True)
+
+
+def _samples_detail_view(batch_id, calculation_page):
     from services.w785_sample_service import W785SampleError, get_batch
     context = selected_context()
     actor = get_current_user() or {}
@@ -307,6 +328,16 @@ def samples_detail(batch_id):
         batch = get_batch(batch_id, context['instrument_id'], user_id)
     except W785SampleError:
         abort(404)
+    try:
+        calibration = get_calibration(batch['calibration_id'])
+    except W785Error:
+        abort(404)
+    assert_same_instrument(calibration, context)
+    if not calculation_page:
+        return render_template('methods/w785_samples.html', instrument=context,
+            calibrations=[calibration], batches=[], batch=batch, selected_calibration_id=None,
+            calculation_page=False, local_minute=_w785_local_minute,
+            csrf_token=_csrf(), active_page='analysis_method')
     from services.w785_result_service import list_calibration_snapshots, list_results
     trial_options = list_calibration_snapshots(batch['calibration_id'])
     trial_history = list_results(batch_id, str(user_id))
@@ -323,8 +354,11 @@ def samples_detail(batch_id):
                 row['report_default_selected'] = default_selected(file, row)
                 row['report_selected'] = saved.get((str(history['result_id']), str(file['file_id']),
                     row['report_selection_key']), row['report_default_selected'])
+        from services.w785_sequence_service import calculation_view
+        history['sequence_view'] = calculation_view(history['result'], batch['sequence'])
     return render_template('methods/w785_samples.html', instrument=context,
-        calibrations=[], batches=[], batch=batch, selected_calibration_id=None,
+        calibrations=[calibration], batches=[], batch=batch, selected_calibration_id=None,
+        calculation_page=True, local_minute=_w785_local_minute,
         trial_options=trial_options, trial_history=trial_history,
         csrf_token=_csrf(), active_page='analysis_method')
 
@@ -428,7 +462,7 @@ def samples_calculate(batch_id):
         flash('樣品試算快照已儲存（未核定）。' if created else '此批次與檢量線的計算內容未變，沿用既有試算版本（未新增）。', 'success')
     except (W785ResultError, ValueError) as exc:
         flash('試算未完成：' + str(exc), 'warning')
-    return redirect(url_for('w785_calibration_bp.samples_detail', batch_id=batch_id))
+    return redirect(url_for('w785_calibration_bp.samples_calculation_detail', batch_id=batch_id))
 
 
 # Stage05B: soft-delete test-only sample batches. Source bytes and snapshots remain
@@ -511,7 +545,7 @@ def samples_report_select(batch_id):
         flash('選擇未保存：'+str(exc),'warning')
     else:
         flash('出具選擇已保存（修改 '+str(changed)+' 項）；不代表品質核定。','success')
-    return redirect(url_for('w785_calibration_bp.samples_detail',batch_id=batch_id))
+    return redirect(url_for('w785_calibration_bp.samples_calculation_detail',batch_id=batch_id))
 
 
 @w785_calibration_bp.route('/analysis/w785/calibrations/<calibration_id>/versions/<snapshot_id>/void', methods=['POST'])
@@ -587,7 +621,7 @@ def samples_display_preference(batch_id):
         flash('未檢出 MDL 稀釋換算偏好已保存（不改動計算快照）。' if changed else '顯示偏好未改變。', 'success')
     except W785DisplayPreferenceError as exc:
         flash(str(exc), 'warning')
-    return redirect(url_for('w785_calibration_bp.samples_detail', batch_id=batch_id) + '#w785s-trial')
+    return redirect(url_for('w785_calibration_bp.samples_calculation_detail', batch_id=batch_id) + '#w785s-trial')
 
 
 # Stage05H1: independent calibration review state and audit. Never modifies sample snapshots.
