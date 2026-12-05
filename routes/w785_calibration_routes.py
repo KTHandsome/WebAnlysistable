@@ -701,9 +701,10 @@ def samples_quality_index():
         nav_cal_id=None, local_minute=_w785_local_minute, active_page='analysis_method')
 
 
+@w785_calibration_bp.route('/analysis/w785/samples/<batch_id>/quality/print', methods=['GET'], defaults={'print_view': True}, endpoint='samples_quality_print')
 @w785_calibration_bp.route('/analysis/w785/samples/<batch_id>/quality', methods=['GET'])
 @login_required
-def samples_quality_detail(batch_id):
+def samples_quality_detail(batch_id, print_view=False):
     from services.w785_sample_service import get_batch, W785SampleError
     from services.w785_result_service import list_results
     from services.w785_calculation_service import calculation_table
@@ -746,6 +747,46 @@ def samples_quality_detail(batch_id):
     from services.w785_bfb_service import read_checks
     from database import DATABASE_TYPE
     bfb = read_checks(batch_id)
+    if print_view:
+        from services.report_setting_service import load_report_setting
+        from datetime import timedelta
+        # Printing is read-only and uses exactly the same saved result as 2-4.
+        try:
+            setting, error = load_report_setting({'REPORT_CODE': 'W785_QUALITY'})
+            if error or not setting:
+                raise ValueError(error or '缺少 W785_QUALITY 報表設定。')
+            required = ('COMPANY_NAME','FORM_TITLE','DOC_NO','REVISION','ISSUE_DATE','EFFECTIVE_DATE')
+            if any(not str(setting.get(k) or '').strip() for k in required):
+                raise ValueError('W785_QUALITY 文件管制欄位不完整。')
+            effective = str(setting['EFFECTIVE_DATE']).strip()
+            try:
+                effective_date = datetime.strptime(effective, '%Y-%m-%d').date()
+            except ValueError:
+                effective_date = datetime.strptime(effective, '%Y/%m/%d').date()
+            if effective_date > (datetime.utcnow()+timedelta(hours=8)).date():
+                raise ValueError('W785_QUALITY 文件尚未生效。')
+            if not history or not source:
+                raise ValueError('請選擇具有可核對檢量線快照的樣品試算版本。')
+            if bfb is None:
+                raise ValueError('BFB 資料表尚未初始化。')
+        except (OSError, ValueError, AttributeError, TypeError) as exc:
+            if request.args.get('check') == '1':
+                return {'ok': False, 'message': str(exc)}, 422
+            flash(str(exc), 'warning')
+            return redirect(url_for('w785_calibration_bp.samples_quality_detail', batch_id=batch_id,
+                **({'result_id': str(history['result_id'])} if history else {})))
+        if request.args.get('check') == '1':
+            return {'ok': True}, 200
+        def css_string(value):
+            return '"' + ''.join('\\%06x' % ord(c) for c in str(value)) + '"'
+        header_css = {'company':css_string(setting['COMPANY_NAME']),
+                      'document':css_string(setting['DOC_NO']+' 版次：'+setting['REVISION']),
+                      'issue':css_string('發行日期：'+setting['ISSUE_DATE'])}
+        label = str(calibration.get('calibrated_at') or '')[:10]+'｜'+str(calibration.get('acquisition_mode') or 'UNKNOWN')+'｜'+str(calibration.get('instrument_model') or '')
+        return render_template('methods/w785_quality_print.html', error_message=None,
+            batch=batch, instrument=context, history=history, quality=view, bfb=bfb,
+            report_setting=setting, header_css=header_css, calibration_label=label,
+            local_minute=_w785_local_minute)
     bfb_editable = (bfb is not None and DATABASE_TYPE == 'sqlite' and batch['status'] == 'RAW_CAPTURE_UNVERIFIED'
                     and {r['file_id'] for g in view['groups'] for r in g['rows'] if not r['shared'] and r['raw_role']=='CCV'} == {str(f['file_id']) for f in batch['files'] if f['role']=='CCV'})
     return render_template('methods/w785_quality.html', instrument=context, batch=batch,

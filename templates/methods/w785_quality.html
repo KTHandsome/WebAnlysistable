@@ -11,8 +11,8 @@
 <div class="qw"><h1>W785｜2-4 內標與擬標品質確認</h1><div class="ql">{% set nav_page='quality' %}{% include 'methods/w785_navigation.html' %}<main style="min-width:0">
 <div class="qc">設備：{{ instrument.instrument_id }} ｜ {{ instrument.instrument_model }}</div>
 {% if not batch %}<section class="qc"><h2>選擇樣品批次</h2><table class="qt"><thead><tr><th>批次名稱</th><th>分析起迄</th><th>操作</th></tr></thead><tbody>{% for b in batches %}<tr><td>{{ b.batch_label }}</td><td>{{ b.sequence_start }} ～ {{ b.sequence_end }}</td><td><a href="{{ url_for('w785_calibration_bp.samples_quality_detail',batch_id=b.batch_id) }}">品質確認</a></td></tr>{% else %}<tr><td colspan="3">尚無批次</td></tr>{% endfor %}</tbody></table></section>
-{% else %}<section class="qc"><div class="qh"><h2>{{ batch.batch_label }}｜{{ quality.count }} 份量測</h2><a class="eacs-button eacs-button-secondary" href="{{ url_for('w785_calibration_bp.samples_calculation_detail',batch_id=batch.batch_id) }}">返回 2-3 樣品計算</a></div>
-{% if histories %}<form method="get"><label>樣品試算版本 <select name="result_id" onchange="this.form.submit()">{% for h in histories %}<option value="{{ h.result_id }}" {% if h.result_id==history.result_id %}selected{% endif %}>{{ local_minute(h.created_at) }}｜{{ h.result_id[:8] }}</option>{% endfor %}</select></label><button type="submit">檢視</button></form>{% endif %}
+{% else %}<section class="qc"><div class="qh"><h2>{{ batch.batch_label }}｜{{ quality.count }} 份量測</h2><a class="eacs-button eacs-button-secondary" href="{{ url_for('w785_calibration_bp.samples_calculation_detail',batch_id=batch.batch_id) }}">返回 2-3 樣品計算</a>{% if history %}<button type="button" class="eacs-button eacs-button-secondary" id="quality-print" data-url="{{ url_for('w785_calibration_bp.samples_quality_print',batch_id=batch.batch_id,result_id=history.result_id) }}">PDF 預覽／列印</button>{% endif %}</div>
+<p id="quality-print-message" class="qp" role="alert" hidden></p><p id="quality-print-fallback" hidden><a target="_blank" rel="noopener" id="quality-print-link">開啟 PDF 預覽（新分頁）</a></p>{% if histories %}<form method="get"><label>樣品試算版本 <select name="result_id" onchange="this.form.submit()">{% for h in histories %}<option value="{{ h.result_id }}" {% if h.result_id==history.result_id %}selected{% endif %}>{{ local_minute(h.created_at) }}｜{{ h.result_id[:8] }}</option>{% endfor %}</select></label><button type="submit">檢視</button></form>{% endif %}
 <p>不符合：{{ quality.failed }} 份｜待評估：{{ quality.pending }} 份（不含共用參照）</p><small>僅 IS／SS 既有試算判定，不代表完整 QA/QC 放行。最近 CCV 尚未評估。BFB 由人員依原始圖譜確認，非自動 12 小時驗證。</small>
 {% if quality.method %}<p>IS Area：{{ quality.method.W785_IS_AREA_CAL_MIN_PCT }}～{{ quality.method.W785_IS_AREA_CAL_MAX_PCT }}%；SS：{{ quality.method.W785_SS_RECOVERY_MIN_PCT }}～{{ quality.method.W785_SS_RECOVERY_MAX_PCT }}%；R.T.：±{{ quality.method.W785_RT_FIXED_TOLERANCE_MIN }} min</p>{% endif %}
 {% for w in quality.warnings %}<p class="qp">{{ w }}</p>{% endfor %}</section>
@@ -22,6 +22,31 @@
 {% if bfb_editable %}<form method="post" action="{{ url_for('w785_calibration_bp.samples_bfb_save',batch_id=batch.batch_id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="result_id" value="{{ history.result_id if history else '' }}">{% endif %}
 {% for g in quality.groups %}<section class="qc"><h3>{{ g.name }}｜原始量測 {{ g.count }} 份</h3><div class="qs"><table class="qt"><thead>{{ head() }}</thead><tbody>{% for r in g.rows %}<tr><td title="{{ r.filename }} | {{ r.role }} / {{ r.factor }}">{{ r.sample }}{% if r.shared %}<small>（{{ r.owner }} 參照）</small>{% endif %}</td><td class="qtime" title="{{ r.time }}">{{ r.time[:16] if r.time and r.time|length >= 19 and r.time[4]=='-' and r.time[10]==' ' else r.time }}</td>{{ cells(r) }}<td>{% if r.raw_role=='CCV' and r.raw_exists %}{% set saved=(bfb or {}).get(r.file_id,{}) %}{% set value=saved.get('value','PENDING') %}{% set colors={'PASS':'qok','FAIL':'qb','NONE':'qb','PENDING':'qp'} %}{% set labels={'PASS':'Pass','FAIL':'Fail','NONE':'未執行','PENDING':'待確認'} %}{% if bfb_editable and not r.shared %}<input type="hidden" name="file_id" value="{{ r.file_id }}"><input type="hidden" name="rev_{{ r.file_id }}" value="{{ saved.get('revision','') }}"><select class="bfb-choice {{ colors[value] }}" name="bfb_{{ r.file_id }}" data-file="{{ r.file_id }}" aria-label="{{ r.sample }} BFB" title="{{ saved.get('actor','') }} {{ local_minute(saved.get('changed_at')) }}">{% for key in ['PENDING','PASS','FAIL','NONE'] %}<option value="{{ key }}" {% if key==value %}selected{% endif %}>{{ labels[key] }}</option>{% endfor %}</select>{% else %}<span class="bfb-reference {{ colors[value] }}" data-file="{{ r.file_id }}">{{ labels[value] }}</span>{% if r.shared %}<small>共用參照</small>{% endif %}{% endif %}{% endif %}</td></tr>{% endfor %}</tbody></table></div></section>{% endfor %}
 {% if bfb_editable %}<section class="qc"><label>異動原因（已保存結果變更時必填） <input name="reason" maxlength="500"></label> <button class="eacs-button eacs-button-primary" type="submit">保存 BFB 確認結果</button></section></form>{% endif %}
-<script>document.querySelectorAll('.bfb-choice').forEach(function(el){el.addEventListener('change',function(){var colors={PASS:'qok',FAIL:'qb',NONE:'qb',PENDING:'qp'},labels={PASS:'Pass',FAIL:'Fail',NONE:'未執行',PENDING:'待確認'};el.classList.remove('qok','qb','qp');el.classList.add(colors[el.value]);document.querySelectorAll('.bfb-reference').forEach(function(ref){if(ref.dataset.file===el.dataset.file){ref.textContent=labels[el.value]+'（未保存）';ref.classList.remove('qok','qb','qp');ref.classList.add(colors[el.value]);}});});});</script>
+<script>document.querySelectorAll('.bfb-choice').forEach(function(el){el.addEventListener('change',function(){el.classList.add('bfb-dirty');var colors={PASS:'qok',FAIL:'qb',NONE:'qb',PENDING:'qp'},labels={PASS:'Pass',FAIL:'Fail',NONE:'未執行',PENDING:'待確認'};el.classList.remove('qok','qb','qp');el.classList.add(colors[el.value]);document.querySelectorAll('.bfb-reference').forEach(function(ref){if(ref.dataset.file===el.dataset.file){ref.textContent=labels[el.value]+'（未保存）';ref.classList.remove('qok','qb','qp');ref.classList.add(colors[el.value]);}});});});</script>
 <a href="{{ url_for('w785_calibration_bp.samples_quality_index') }}">返回品質確認清單</a>{% endif %}</main></div></div>
+<script>
+(function(){
+  var button=document.getElementById('quality-print');
+  if(!button)return;
+  var message=document.getElementById('quality-print-message');
+  button.addEventListener('click',async function(){
+    message.hidden=true; button.disabled=true;
+    var fallback=document.getElementById('quality-print-fallback'); fallback.hidden=true;
+    try {
+      var url=new URL(button.dataset.url,window.location.href);
+      url.searchParams.set('check','1');
+      var response=await fetch(url.toString(),{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}});
+      if(response.redirected || !(response.headers.get('content-type')||'').includes('application/json'))throw new Error('無法確認列印設定，請確認登入狀態後再試。');
+      var result=await response.json();
+      if(!response.ok || result.ok!==true)throw new Error(result.message||'列印前檢查失敗。');
+      if(document.querySelector('.bfb-dirty') && !confirm('BFB 有未保存變更，PDF 僅列印已保存結果。仍要列印？'))return;
+      var preview=window.open(button.dataset.url,'_blank');
+      if(preview){preview.opener=null;}
+      else {document.getElementById('quality-print-link').href=button.dataset.url; fallback.hidden=false; message.textContent='瀏覽器阻擋新分頁，請點選下方連結開啟預覽。'; message.hidden=false;}
+    } catch(error) {
+      message.textContent=error.message||'列印前檢查失敗。'; message.hidden=false;
+    } finally {button.disabled=false;}
+  });
+})();
+</script>
 {% endblock %}
