@@ -3,7 +3,7 @@
 .w785-shared-nav details{display:block;margin:0;padding:0;border:0}
 .w785-shared-nav details+details{border-top:1px solid #ccdfe3;margin-top:10px;padding-top:5px}
 .w785-shared-nav summary{display:list-item;list-style:revert;text-align:left;font-size:13px;font-weight:700;cursor:pointer;padding:10px 5px;color:#235669;line-height:1.4}
-.w785-shared-nav a{display:block;font-size:12px;font-weight:400;line-height:1.4;text-align:left;color:#2d5966;text-decoration:none;padding:9px 9px 9px 13px;border-radius:7px;margin:0;border:0;white-space:nowrap}
+.w785-shared-nav a{display:block;font-size:12px;font-weight:400;line-height:1.4;text-align:left;color:#2d5966;text-decoration:none;padding:9px 9px 9px 13px;border-radius:7px;margin:0;border:0;white-space:normal;overflow-wrap:anywhere;box-sizing:border-box;max-width:100%}
 .w785-shared-nav a.active,.w785-shared-nav a.is-current,.w785-shared-nav a[aria-current="page"]{background:#d8e9e9;color:#145b69;font-weight:700}
 .w785-shared-nav a:hover,.w785-shared-nav a:focus-visible{background:#e0eeee;color:#145b69}
 @media(max-width:900px){.w785-shared-nav{position:static}}
@@ -20,6 +20,6 @@
     <a href="{{ url_for('w785_calibration_bp.samples_index') }}#w785s-upload"{% if nav_page == 'samples' %} data-w785s-nav="upload" class="{{ 'active' if not batch else '' }}"{% endif %}>2-1　樣品匯入</a>
     <a href="{{ url_for('w785_calibration_bp.samples_index') }}#w785s-history"{% if nav_page == 'samples' %} data-w785s-nav="history" class="{{ 'active' if batch else '' }}"{% endif %}>2-2　樣品批次</a>
     <a href="{% if nav_page in ['samples','calculation','quality'] and batch %}{{ url_for('w785_calibration_bp.samples_calculation_detail', batch_id=batch.batch_id) }}{% else %}{{ url_for('w785_calibration_bp.samples_calculation_index') }}{% endif %}"{% if nav_page == 'calculation' %} class="active" aria-current="page"{% endif %}>2-3　樣品計算</a>
-    <a href="{% if nav_page in ['samples','calculation','quality'] and batch %}{{ url_for('w785_calibration_bp.samples_quality_detail', batch_id=batch.batch_id) }}{% else %}{{ url_for('w785_calibration_bp.samples_quality_index') }}{% endif %}"{% if nav_page == 'quality' %} class="active" aria-current="page"{% endif %}>2-4　內標與擬標確認</a>
+    <a href="{% if nav_page in ['samples','calculation','quality'] and batch %}{{ url_for('w785_calibration_bp.samples_quality_detail', batch_id=batch.batch_id) }}{% else %}{{ url_for('w785_calibration_bp.samples_quality_index') }}{% endif %}"{% if nav_page == 'quality' %} class="active" aria-current="page"{% endif %}>2-4　IS／SS 確認</a>
   </details>
 </nav>

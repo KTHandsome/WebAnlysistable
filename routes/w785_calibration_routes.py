@@ -743,6 +743,47 @@ def samples_quality_detail(batch_id):
         finally:
             db.close()
     view = quality_view(batch, history['result'] if history else {}, source)
+    from services.w785_bfb_service import read_checks
+    from database import DATABASE_TYPE
+    bfb = read_checks(batch_id)
+    bfb_editable = (bfb is not None and DATABASE_TYPE == 'sqlite' and batch['status'] == 'RAW_CAPTURE_UNVERIFIED'
+                    and {r['file_id'] for g in view['groups'] for r in g['rows'] if not r['shared'] and r['raw_role']=='CCV'} == {str(f['file_id']) for f in batch['files'] if f['role']=='CCV'})
     return render_template('methods/w785_quality.html', instrument=context, batch=batch,
         histories=histories, history=history, quality=view, nav_cal_id=batch['calibration_id'],
+        bfb=bfb, bfb_editable=bfb_editable, csrf_token=_csrf(),
         local_minute=_w785_local_minute, active_page='analysis_method')
+
+
+@w785_calibration_bp.route('/analysis/w785/samples/<batch_id>/quality/bfb', methods=['POST'])
+@login_required
+def samples_bfb_save(batch_id):
+    from services.w785_sample_service import get_batch, W785SampleError
+    from services.w785_bfb_service import save_checks, BFBError
+    from services.w785_result_service import list_results
+    _check_csrf()
+    context = selected_context()
+    actor = get_current_user() or {}
+    user_id = str(actor.get('user_id') or actor.get('employee_id') or '').strip()
+    if not user_id: abort(403)
+    try:
+        batch = get_batch(batch_id, context['instrument_id'], user_id)
+        assert_same_instrument(get_calibration(batch['calibration_id']), context)
+    except (W785SampleError, W785Error):
+        abort(404)
+    result_id = request.form.get('result_id') or ''
+    if result_id and not any(str(h['result_id']) == result_id for h in list_results(batch_id,user_id)):
+        abort(404)
+    ids = request.form.getlist('file_id')
+    if len(ids) != len(set(ids)): abort(400)
+    submitted = {}
+    for ident in ids:
+        values = request.form.getlist('bfb_'+ident)
+        revisions = request.form.getlist('rev_'+ident)
+        if len(values)!=1 or len(revisions)!=1: abort(400)
+        submitted[ident]=(values[0],revisions[0])
+    try:
+        n=save_checks(batch_id,context['instrument_id'],user_id,submitted,request.form.get('reason'))
+        flash('BFB 確認已保存（異動 %d 筆）；非自動時間驗證。' % n,'success')
+    except BFBError as exc:
+        flash(str(exc),'warning')
+    return redirect(url_for('w785_calibration_bp.samples_quality_detail',batch_id=batch_id,**({'result_id':result_id} if result_id else {})))

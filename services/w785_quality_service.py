@@ -45,10 +45,10 @@ def quality_view(batch, result, source):
             flag = '待評估'
             if status in ('IS_FAIL','SS_FAIL','NON_DETECT') or d.get('rt_status') == 'FAIL': flag = '不符合'
             elif source and complete and status in ('IS_PASS','SS_PASS') and d.get('rt_status') == 'PASS': flag = '符合'
-            cells.append(dict(rt=d.get('rt_min'), area=d.get('area'), ratio=calc.get('is_area_cal_percent') if c['role']=='IS' else d.get('ss_recovery_pct'), concentration=d.get('original_solution_ug_l'), flag=flag))
+            cells.append(dict(rt=d['rt_sec']/60 if d.get('rt_sec') is not None else None, area=d.get('area'), ratio=calc.get('is_area_cal_percent') if c['role']=='IS' else d.get('ss_recovery_pct'), concentration=d.get('original_solution_ug_l'), flag=flag))
         flags = [x['flag'] for x in cells]
         flag = '不符合' if '不符合' in flags else ('符合' if flags and all(x=='符合' for x in flags) else '待評估')
-        return dict(sample=f.get('source_sample_id'), filename=f.get('filename'), role=f.get('role'), factor=orig.get('dilution_factor',f.get('factor')), time=orig.get('time_display','—'), cells=cells, flag=flag, shared=shared, owner=owner)
+        return dict(file_id=ident, raw_exists=bool(orig), raw_role=orig.get("role"), sample=f.get('source_sample_id'), filename=f.get('filename'), role=f.get('role'), factor=orig.get('dilution_factor',f.get('factor')), time=orig.get('time_display','—'), cells=cells, flag=flag, shared=shared, owner=owner)
     groups=[]; all_rows=[]
     for g in view['groups']:
         rows=[row(f) for f in g['files']]; all_rows.extend(rows)
