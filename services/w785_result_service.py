@@ -46,8 +46,8 @@ def _finite_positive(value, label):
         raise W785ResultError(label + ' 須為正有限數字。')
     return n
 
-def _rt_two(value):
-    return float(Decimal(str(value)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP))
+def _rt_three(value):
+    return float(Decimal(str(value)).quantize(Decimal('0.001'), rounding=ROUND_HALF_UP))
 
 def _key(value):
     return str(value or '').strip().casefold()
@@ -107,7 +107,7 @@ def calculate_batch(batch, snapshot, snapshot_id, control_csv=None, compound_csv
     ccvmax = _method_float(method, 'W785_IS_AREA_CCV_MAX_PCT')
     ssmin = _method_float(method, 'W785_SS_RECOVERY_MIN_PCT')
     ssmax = _method_float(method, 'W785_SS_RECOVERY_MAX_PCT')
-    ccv_error_limit = _finite_positive(method.get('W785_CCV_ERROR_MAX_PCT') or '25', 'CCV 相對誤差上限')
+    ccv_error_limit = _finite_positive(method.get('W785_CCV_ERROR_MAX_PCT'), 'CCV 相對誤差上限')
     if not (ismin <= ismax and ccvmin <= ccvmax and ssmin <= ssmax):
         raise W785ResultError('方法管制上下限設定錯誤。')
     by_compound = {}
@@ -165,7 +165,7 @@ def calculate_batch(batch, snapshot, snapshot_id, control_csv=None, compound_csv
             if not math.isfinite(area) or area < 0 or (rt_sec is not None and (not math.isfinite(rt_sec) or rt_sec < 0)):
                 raise W785ResultError(f['filename']+' 的 Area 或 RT 不合法。')
             # Agilent nondetects routinely have Area=0 and RT=0; Stage04 maps RT=0 to None.
-            rt_min=_rt_two(rt_sec/60.0) if rt_sec is not None else None
+            rt_min=_rt_three(rt_sec/60.0) if rt_sec is not None else None
             r3=d.get('rt_3sd_min') or []
             rf=d.get('rt_fixed_min') or []
             r3ok=(rt_min is not None and len(r3)==2 and float(r3[0]) <= rt_min <= float(r3[1]))
@@ -242,7 +242,8 @@ def calculate_batch(batch, snapshot, snapshot_id, control_csv=None, compound_csv
             check_type = None
             if role == 'TARGET' and quality_role in ('CCV', 'CCC'):
                 check_type = quality_role
-                check_nominal = _finite_positive(method.get('CCV_SPIKE_CONC'), 'CCV_SPIKE_CONC')
+                check_nominal = (_finite_positive(method.get('CCV_SPIKE_CONC'), 'CCV_SPIKE_CONC') *
+                                 _finite_positive(d.get('concentration_multiplier'), d['compound']+' 濃度係數'))
                 if solution is not None:
                     check_relative_error = 100.0 * (solution - check_nominal) / check_nominal
                     check_pass = abs(check_relative_error) <= ccv_error_limit
@@ -310,14 +311,14 @@ def calculate_batch(batch, snapshot, snapshot_id, control_csv=None, compound_csv
     membership = calculation_membership(build_sequence(files))
     if not membership['groups']:
         raise W785ResultError('分析序列無法建立，請先核對原始分析時間。')
-    return dict(format_version=3, sequence_membership=membership, status='SAMPLE_CALCULATED_UNAPPROVED', approval_enabled=False,
+    return dict(format_version=3, qaqc_point_rule_version='06B.4B', rt_sample_digits=3, sequence_membership=membership, status='SAMPLE_CALCULATED_UNAPPROVED', approval_enabled=False,
         batch_id=batch['batch_id'], calibration_id=batch['calibration_id'],
         calibration_snapshot_id=snapshot_id, calibration_snapshot_status=snapshot.get('_source_review_status', snapshot['status']),
         calibration_snapshot_sha256=snapshot.get('_source_snapshot_sha256'),
         instrument_id=batch['instrument_id'], created_at=datetime.utcnow().isoformat(),
         control_context={'year':str(ctrl_year or ''),'category':str(category or ''),
             'control_file':str(control_csv or '' ).rsplit('/',1)[-1].rsplit('\\',1)[-1]},
-        notice='CCV／CCC 單點 ±25% 查核；BK 依年度管制 MDL 有效對照逐項試判。檢量線、CCV 時間涵蓋與其他品管仍未核定。',
+        notice='CCV／CCC 單點依方法誤差及化合物濃度係數查核；BK 依年度管制 MDL 有效對照逐項試判。檢量線、CCV 時間涵蓋與其他品管仍未核定。',
         files=outputs, unmatched_compounds=sorted(missing_overall))
 
 def _semantic_bytes(result):

@@ -70,10 +70,10 @@ def calculate_sample(method, lines, upper):
         raise ValueError('請至少填寫一組二重複數據。')
     reason = ''
     if method == 'E230':
-        if len(parsed) != 1 or parsed[0]['factor'] != 1:
-            raise ValueError('E230 以兩皿各100 mL原液計算，不套用 E202 的稀釋選皿規則。')
+        if len(parsed) != 1:
+            raise ValueError('E230 僅允許一組雙皿數據，不套用 E202 的稀釋選皿規則。')
         chosen = parsed[0]
-        reason = '兩皿各100 mL，取平均'
+        reason = '兩皿各100 mL，取平均並乘以稀釋倍數'
         if chosen['x'] is None or chosen['y'] is None:
             return tntc_result([chosen], '培養皿含TNTC，無法定量')
     else:
@@ -106,8 +106,8 @@ def calculate_sample(method, lines, upper):
         if chosen['x'] is None or chosen['y'] is None:
             return tntc_result([chosen], '選定稀釋度含TNTC，無法定量')
     x, y = chosen['x'], chosen['y']
-    density = Decimal(x+y) / 2 if method == 'E230' else Decimal(5) * chosen['factor'] * (x+y)
+    density = Decimal(x+y) / 2 * chosen['factor'] if method == 'E230' else Decimal(5) * chosen['factor'] * (x+y)
     # E230: zero colonies -> <1; a positive 0.5 rounds to 1 per supplied method text.
-    report = '<1' if method == 'E230' and x == y == 0 else rounded(density, 0 if method == 'E230' else 10)
+    report = '<' + str(chosen['factor']) if method == 'E230' and x == y == 0 else rounded(density, 0 if method == 'E230' else 10)
     return dict(density=str(density), report=report, factor=chosen['factor'], x=x, y=y,
                 reason=reason, dup=duplicate(x,y,upper), needs_review=False)

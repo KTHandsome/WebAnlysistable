@@ -34,6 +34,8 @@ def validate_data(data, method):
         for line in lines:
             if not isinstance(line,dict) or any(not isinstance(line.get(k),str) or len(line[k]) > 12 for k in ('factor','x','y')):
                 raise ValueError('稀釋資料格式不符。')
+            if line['factor'] not in {'1','10','100','1000','10000','100000','1000000'}:
+                raise ValueError('稀釋倍數不符。')
     batches = data.get('batches')
     if not isinstance(batches,list) or len(batches) != (len(data['samples'])+9)//10:
         raise ValueError('批次資料不符。')
@@ -46,6 +48,8 @@ def validate_data(data, method):
         for line in blank['lines']:
             if not isinstance(line,dict) or any(not isinstance(line.get(k),str) or len(line[k]) > 12 for k in ('factor','x','y')):
                 raise ValueError('實驗室空白數據格式錯誤。')
+            if line['factor'] != '1':
+                raise ValueError('實驗室空白僅允許1倍。')
 
 
 @bp.route('/analysis/membrane/manual', methods=['GET','POST'])

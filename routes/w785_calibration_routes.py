@@ -942,3 +942,72 @@ def sample_record_print(batch_id, result_id, file_id):
         return '"'+''.join('\\%06x'%ord(c) for c in str(value))+'"'
     header_css={'company':css_string(setting['COMPANY_NAME']),'document':css_string(setting['DOC_NO']+' 版次：'+setting['REVISION']),'issue':css_string('發行日期：'+setting['ISSUE_DATE'])}
     return render_template('methods/w785_sample_record_print.html',file=file,subgroup=subgroup,batch=batch,instrument=context,calibration=calibration,report_setting=setting,header_css=header_css)
+
+
+# Stage06B.4A: read-only control inventory; no approval or database writes.
+@w785_calibration_bp.route('/analysis/w785/samples/qaqc', methods=['GET'])
+@login_required
+def samples_qaqc_index():
+    from services.w785_sample_service import list_batches
+    context=selected_context()
+    actor=get_current_user() or {}
+    user_id=str(actor.get('user_id') or actor.get('employee_id') or '').strip()
+    if not user_id: abort(403)
+    return render_template('methods/w785_qaqc.html',instrument=context,batch=None,batches=list_batches(context['instrument_id'],user_id),nav_cal_id=None,active_page='analysis_method')
+
+
+@w785_calibration_bp.route('/analysis/w785/samples/<batch_id>/qaqc', methods=['GET','POST'])
+@login_required
+def samples_qaqc_detail(batch_id):
+    from services.w785_sample_service import get_batch,W785SampleError
+    from services.w785_result_service import list_results,_semantic_hash,_snapshot
+    from services.w785_qaqc_inventory import inventory
+    context=selected_context()
+    actor=get_current_user() or {}
+    user_id=str(actor.get('user_id') or actor.get('employee_id') or '').strip()
+    if not user_id: abort(403)
+    try:
+        batch=get_batch(batch_id,context['instrument_id'],user_id)
+        assert_same_instrument(get_calibration(batch['calibration_id']),context)
+    except (W785Error,W785SampleError): abort(404)
+    histories=list_results(batch_id,user_id)
+    requested=request.form.get('result_id') if request.method=='POST' else request.args.get('result_id')
+    if request.method=='POST':
+        _check_csrf()
+        if not requested: abort(400)
+    history=next((h for h in histories if str(h['result_id'])==requested),None) if requested else (histories[0] if histories else None)
+    if requested and not history: abort(404)
+    view=None; error=None
+    if history:
+        try:
+            result=history['result']
+            if _semantic_hash(result)!=history['input_sha256'] or result.get('batch_id')!=batch_id or result.get('calibration_id')!=batch['calibration_id'] or result.get('instrument_id')!=context['instrument_id']:
+                raise ValueError('樣品快照雜湊或歸屬不符。')
+            source=_snapshot(batch['calibration_id'],result['calibration_snapshot_id'])
+            if source['_source_snapshot_sha256']!=result.get('calibration_snapshot_sha256'): raise ValueError('檢量線快照雜湊不符。')
+            from services.w785_spike_settings import read_settings, save_setting
+            from database import DATABASE_TYPE
+            settings=read_settings(str(history['result_id']))
+            editable=(settings is not None and DATABASE_TYPE=='sqlite' and batch['status']=='RAW_CAPTURE_UNVERIFIED' and history['status']=='SAMPLE_CALCULATED_UNAPPROVED')
+            view=inventory(batch,result,source,os.path.join(current_app.root_path,'data'),settings)
+            view['spike_ready']=settings is not None
+            view['spike_editable']=editable
+            if request.method=='POST':
+                ms_id=str(request.form.get('ms_file_id') or '')
+                check=view['repeat'].get(ms_id)
+                if not editable or not check or not check['spike_editable'] or not check['refs']['MS'] or check['refs']['MS']['file_id']!=ms_id:
+                    abort(403)
+                if request.form.get('expected_sha')!=history['input_sha256']: abort(409)
+                save_setting(batch_id,context['instrument_id'],user_id,str(history['result_id']),history['input_sha256'],ms_id,request.form.get('spike'),request.form.get('revision',''),request.form.get('reason'))
+                flash('MS／MSD 共用添加量已保存。','success')
+                return redirect(url_for('w785_calibration_bp.samples_qaqc_detail',batch_id=batch_id,result_id=history['result_id'])+'#spike-'+ms_id)
+            from services.w785_ccv_screen import ccv_screen
+            view['ccv']=ccv_screen(batch,result,source)
+        except (ValueError,KeyError,TypeError,OSError) as exc:
+            error=str(exc)
+            if request.method=='POST':
+                flash(error,'warning')
+                return redirect(url_for('w785_calibration_bp.samples_qaqc_detail',batch_id=batch_id,result_id=history['result_id']))
+            view=None
+    if request.method=='POST': abort(400)
+    return render_template('methods/w785_qaqc.html',instrument=context,batch=batch,histories=histories,history=history,view=view,error=error,nav_cal_id=batch['calibration_id'],local_minute=_w785_local_minute,csrf_token=_csrf(),active_page='analysis_method')

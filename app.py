@@ -804,7 +804,7 @@ def e215_manual_entry():
                 rows = batch.get("rows")
                 if not isinstance(rows, list) or len(rows) != len(sids[i*10:i*10+10]) + 1:
                     raise ValueError("Invalid rows")
-                for row in rows:
+                for row_index, row in enumerate(rows):
                     if not isinstance(row, dict) or not isinstance(row.get("lines"), list) or not 1 <= len(row["lines"]) <= 50:
                         raise ValueError("Invalid dilutions")
                     if row.get("tray") not in ("", "51", "97") or not isinstance(row.get("time"), str) or len(row["time"]) > 16:
@@ -815,8 +815,10 @@ def e215_manual_entry():
                     for line in row["lines"]:
                         if not isinstance(line, dict) or type(line.get("selected")) is not bool:
                             raise ValueError("Invalid selection")
-                        if line.get("factor") not in ("", "1", "10", "100", "1000", "10000"):
+                        if line.get("factor") not in ("", "1", "10", "100", "1000", "10000", "100000", "1000000"):
                             raise ValueError("Invalid factor")
+                        if row_index == 0 and (len(row["lines"]) != 1 or line.get("factor") != "1"):
+                            raise ValueError("Invalid blank factor")
                         counts = line.get("counts")
                         if not isinstance(counts, list) or len(counts) != (4 if dual else 2):
                             raise ValueError("Invalid counts")

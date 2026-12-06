@@ -379,8 +379,8 @@ button.phyon-record-action:disabled {
       const factor = document.createElement("select");
       factor.className = "eacs-form-control";
       factor.setAttribute("aria-label", number + " 稀釋倍數");
-      factor.add(new Option("請選擇", ""));
-      for (const value of ["1", "10", "100", "1000", "10000"]) {
+      if (!isBlank) factor.add(new Option("請選擇", ""));
+      for (const value of (isBlank ? ["1"] : ["1", "10", "100", "1000", "10000", "100000", "1000000"])) {
         factor.add(new Option(value, value));
       }
       line.insertCell().appendChild(factor);
