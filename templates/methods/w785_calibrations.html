@@ -394,7 +394,7 @@
 <section class="w785-card w785-tab-panel" id="w785-rf" data-w785-panel="rf" hidden>
 <div class="w785-section-header"><h2 class="w785-section-title">1-2 檢量線 RF — 濃度與 Area 逐點查核</h2></div>
 <p class="w785-section-kicker">標準點起始位置與濃度倍率依「檢紀資料管理」已發布化合物 CSV；排除的標準點不參與 RF／RSD 與 QDL。原始 Area、R.T. 保留；IS 不獨立列於 RF 表。</p>
-{% for snapshot in snapshots %}<details class="w785-record" {% if loop.first %}open{% endif %}><summary>目前計算｜{{ local_minute(snapshot.created_at) }}（{{ snapshot.result.results|length }} 項）</summary>
+{% for snapshot in snapshots %}<details class="w785-record" {% if loop.first %}open{% endif %}><summary>目前計算｜{{ local_minute(snapshot.created_at) }}（{{ snapshot.result.results|length }} 項）</summary><div class="w785-actions"><button type="button" class="eacs-button eacs-button-secondary cal-print" data-url="{{ url_for('w785_calibration_bp.calibration_print', calibration_id=selected.calibration_id, snapshot_id=snapshot.snapshot_id, kind='rf', sha=snapshot.input_sha256, status=snapshot.status) }}">PDF 預覽／列印</button><span class="cal-print-msg w785-small" role="alert"></span><a class="cal-print-fallback" target="_blank" rel="noopener" hidden>開啟預覽</a></div>
 {% set result=snapshot.result %}
 {% if result.results and result.results[0].points %}
 <div class="w785-matrix-wrap"><table class="w785-matrix-table w785-rf-matrix"><colgroup><col style="width:42px"><col style="width:250px"><col style="width:64px">{% for p in result.results[0].points %}<col>{% endfor %}<col style="width:70px"><col style="width:65px"></colgroup>
@@ -408,7 +408,7 @@
 <section class="w785-card w785-tab-panel" id="w785-rt" data-w785-panel="rt" hidden>
 <div class="w785-section-header"><h2 class="w785-section-title">1-3 檢量線 R.T.</h2></div>
 <p class="w785-section-kicker">各標準點、平均 R.T.、上下限及 ICV R.T. 均以分鐘顯示 3 位；判定採「平均值四捨五入至 0.001 分鐘後 ±0.030 分鐘」。</p>
-{% for snapshot in snapshots %}<details class="w785-record" {% if loop.first %}open{% endif %}><summary>目前計算｜{{ local_minute(snapshot.created_at) }}</summary>
+{% for snapshot in snapshots %}<details class="w785-record" {% if loop.first %}open{% endif %}><summary>目前計算｜{{ local_minute(snapshot.created_at) }}</summary><div class="w785-actions"><button type="button" class="eacs-button eacs-button-secondary cal-print" data-url="{{ url_for('w785_calibration_bp.calibration_print', calibration_id=selected.calibration_id, snapshot_id=snapshot.snapshot_id, kind='rt', sha=snapshot.input_sha256, status=snapshot.status) }}">PDF 預覽／列印</button><span class="cal-print-msg w785-small" role="alert"></span><a class="cal-print-fallback" target="_blank" rel="noopener" hidden>開啟預覽</a></div>
 {% set result=snapshot.result %}{% if result.scientific_rounding is not defined or result.scientific_rounding.rt_mean_digits|default(0)|int != 3 %}<p class="w785-note w785-error">此為舊版 R.T. 計算紀錄：平均值曾規整至 0.01 分鐘，ICV R.T. 判定也沿用舊界線。請至「1-1 檢量線概要」重新計算更新紀錄；此舊版不可視為三位精度已驗證。</p>{% endif %}<div class="w785-matrix-wrap"><table class="w785-matrix-table w785-rt-matrix"><colgroup><col style="width:42px"><col style="width:245px">{% if result.results %}{% for p in result.results[0].points %}<col>{% endfor %}{% endif %}<col style="width:78px"><col style="width:78px"><col style="width:78px"></colgroup><thead><tr><th class="w785-matrix-ordinal">編號</th><th>化合物</th>{% if result.results %}{% for p in result.results[0].points %}<th>STD{{ loop.index }}</th>{% endfor %}{% endif %}<th>平均 RT</th><th>下限</th><th>上限</th></tr></thead><tbody>
 {% for r in result.results %}<tr><td class="w785-matrix-ordinal">{{ loop.index0 }}</td><th title="{{ r.chinese_name|default('',true) }}">{{ r.compound }}</th>{% for p in r.points %}<td>{{ '%.3f'|format(p.rt_sec/60.0) if p.rt_sec is not none else '—' }}</td>{% endfor %}<td>{% if result.scientific_rounding is defined and result.scientific_rounding.rt_mean_digits|default(0)|int == 3 %}{{ '%.3f'|format(r.rt_mean_min) }}{% else %}{{ r.rt_display_min }} <span title="舊版快照仍使用二位平均 R.T.，必須重新計算才能更新判定" style="color:#9d2930;font-size:10px">（舊版）</span>{% endif %}</td><td>{{ '%.3f'|format(r.rt_fixed_min[0]) }}</td><td>{{ '%.3f'|format(r.rt_fixed_min[1]) }}</td></tr>{% endfor %}
 </tbody></table></div></details>{% else %}<p>尚未計算。</p>{% endfor %}
@@ -416,7 +416,7 @@
 <section class="w785-card w785-tab-panel" id="w785-icv" data-w785-panel="icv" hidden>
 <div class="w785-section-header"><h2 class="w785-section-title">1-4 檢量線確認（ICV）</h2></div>
 <p class="w785-section-kicker">ICV 第二來源標準品：感應值 Area、內標 Area、R.T.、計算濃度及相對誤差。濃度用 mg/L；誤差顯示 2 位。ICV 以 RF 相對誤差 ±20% 判定，並另外顯示 R.T. 與計算濃度供查核。</p>
-{% for snapshot in snapshots %}<details class="w785-record" {% if loop.first %}open{% endif %}><summary>目前計算｜{{ local_minute(snapshot.created_at) }}｜ICV 標準 {{ '%.6f'|format(snapshot.result.icv_nominal_ug_l/1000.0) if snapshot.result.icv_nominal_ug_l is not none else '未提供' }} mg/L</summary>
+{% for snapshot in snapshots %}<details class="w785-record" {% if loop.first %}open{% endif %}><summary>目前計算｜{{ local_minute(snapshot.created_at) }}｜ICV 標準 {{ '%.6f'|format(snapshot.result.icv_nominal_ug_l/1000.0) if snapshot.result.icv_nominal_ug_l is not none else '未提供' }} mg/L</summary><div class="w785-actions"><button type="button" class="eacs-button eacs-button-secondary cal-print" data-url="{{ url_for('w785_calibration_bp.calibration_print', calibration_id=selected.calibration_id, snapshot_id=snapshot.snapshot_id, kind='icv', sha=snapshot.input_sha256, status=snapshot.status) }}">PDF 預覽／列印</button><span class="cal-print-msg w785-small" role="alert"></span><a class="cal-print-fallback" target="_blank" rel="noopener" hidden>開啟預覽</a></div>
 {% set result=snapshot.result %}<div class="w785-scroll"><table class="w785-table w785-icv-table"><thead><tr><th class="w785-matrix-ordinal">編號</th><th>化合物</th><th>類型</th><th>Area</th><th>IS Area</th><th>R.T. min</th><th>R.T. 判定</th><th>計算濃度 mg/L</th><th>濃度誤差 %</th><th>RF 誤差 %</th><th>ICV 判定</th></tr></thead><tbody>
 {% for r in result.results %}{% set q=r.icv %}<tr><td class="w785-matrix-ordinal">{{ loop.index0 }}</td><td>{{ r.compound }}</td><td>{{ r.role }}</td>
 <td>{{ q.area if q and q.area is defined else '舊版未存' }}</td>
@@ -520,5 +520,8 @@
   window.addEventListener('hashchange',function(){display(fromHash());});
   display(fromHash());
 })();
+</script>
+<script>
+document.querySelectorAll('.cal-print').forEach(function(b){b.addEventListener('click',async function(){var box=b.parentElement,m=box.querySelector('.cal-print-msg'),a=box.querySelector('.cal-print-fallback');m.textContent='';a.hidden=true;b.disabled=true;try{var u=new URL(b.dataset.url,location.href);u.searchParams.set('check','1');var r=await fetch(u,{credentials:'same-origin',cache:'no-store'});if(r.redirected||!(r.headers.get('content-type')||'').includes('application/json'))throw new Error('無法驗證列印資料，請確認登入狀態。');var j=await r.json();if(!r.ok||!j.ok)throw new Error(j.message||'列印檢查失敗');a.href=b.dataset.url;a.hidden=false;window.open(b.dataset.url,'_blank','noopener');}catch(e){m.textContent=e.message;}finally{b.disabled=false;}});});
 </script>
 {% endblock %}

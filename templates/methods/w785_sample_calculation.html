@@ -1,4 +1,32 @@
-      <section class="w785s-card" id="w785s-trial" style="margin-top:16px;background:#f8fbfc">
+{% import "methods/w785_sample_record_cells.html" as rec %}
+      <style>
+.w785s-page button.w785-record-print{background:#326777;color:#fff;border:1px solid #285664;font-weight:600;opacity:1;cursor:pointer}
+.w785s-page button.w785-record-print:hover{background:#285664;color:#fff}
+.w785s-page button.w785-record-print:focus-visible{outline:2px solid #326777;outline-offset:2px}
+.w785s-page button.w785-record-print:disabled{opacity:.65;cursor:wait}
+.w785s-page .w785s-result-table tbody td{height:auto;min-height:0;padding:6px 4px;line-height:1.35;white-space:normal;vertical-align:middle}
+.w785s-page #w785s-trial table.w785s-result-table{height:auto!important;min-height:0!important;table-layout:fixed!important;width:100%!important}
+.w785s-page #w785s-trial table.w785s-result-table tbody,.w785s-page #w785s-trial table.w785s-result-table tr{height:auto!important;min-height:0!important;max-height:none!important}
+.w785s-page #w785s-trial table.w785s-result-table td,.w785s-page #w785s-trial table.w785s-result-table th{height:auto!important;min-height:0!important;padding:5px 4px!important;line-height:1.3!important;white-space:normal!important;vertical-align:middle!important}
+.w785s-page #w785s-trial table.w785s-result-table td:nth-child(11){white-space:nowrap!important;font-size:11px}
+.w785s-page #w785s-trial table.w785s-result-table input[type=checkbox]{height:16px!important;min-height:0!important;width:16px!important;margin:0!important}
+
+.w785s-page #w785s-trial table.w785s-result-table th:nth-child(1){width:4%!important}
+.w785s-page #w785s-trial table.w785s-result-table th:nth-child(2){width:3%!important}
+.w785s-page #w785s-trial table.w785s-result-table th:nth-child(3){width:14%!important}
+.w785s-page #w785s-trial table.w785s-result-table th:nth-child(4){width:7%!important}
+.w785s-page #w785s-trial table.w785s-result-table th:nth-child(5){width:5%!important}
+.w785s-page #w785s-trial table.w785s-result-table th:nth-child(6){width:6%!important}
+.w785s-page #w785s-trial table.w785s-result-table th:nth-child(7){width:7%!important}
+.w785s-page #w785s-trial table.w785s-result-table th:nth-child(8){width:6%!important}
+.w785s-page #w785s-trial table.w785s-result-table th:nth-child(9){width:8%!important}
+.w785s-page #w785s-trial table.w785s-result-table th:nth-child(10){width:5%!important}
+.w785s-page #w785s-trial table.w785s-result-table th:nth-child(11){width:11%!important}
+.w785s-page #w785s-trial table.w785s-result-table th:nth-child(12){width:8%!important}
+.w785s-page #w785s-trial table.w785s-result-table th:nth-child(13){width:7%!important}
+.w785s-page #w785s-trial table.w785s-result-table th:nth-child(14){width:9%!important}
+</style>
+<section class="w785s-card" id="w785s-trial" style="margin-top:16px;background:#f8fbfc">
         <h2>樣品試算與計算結果</h2>
         <p class="w785s-help">本主批次使用同一檢量線快照；依分析子批次呈現全部量測，共用 CCV 僅參照原歸屬結果，尚不判定品管涵蓋。</p>
         <div class="w785s-note">試算僅供驗證，不代表符合 W785 全部品管要求。保留每份檔案的全部化合物、稀釋倍數及計算結果；出具勾選及 ND 顯示設定僅供草稿，不回寫 LIMS。最近 CCV 時間配對及正式 QC／MS／DUP 判定尚未啟用。</div>
@@ -78,6 +106,8 @@
                   <span class="w785s-small" aria-hidden="true">明細</span>
                 </summary>
                 <div class="w785s-file-body">
+                  {% if history.record_error %}<p class="w785s-note">{{ history.record_error }}（RF／列印待核對）</p>{% else %}<button type="button" class="w785s-trial-tool w785-record-print" data-url="{{ url_for('w785_calibration_bp.sample_record_print',batch_id=batch.batch_id,result_id=history.result_id,file_id=file.file_id,sha=history.input_sha256) }}">PDF 預覽／列印</button><span class="w785s-small w785-record-error" role="status"></span>{% endif %}
+                  <p class="w785s-small">R.T. 顯示原始秒值換算三位小數；既有判定仍依原試算快照。</p>
                   {% if file.role in ['CCV','CCC'] %}<p class="w785s-small">{{ file.role }} 單點查核：使用本檢量線快照與方法設定的 CCV 目標濃度，容許相對誤差 ±{{ file.check_error_limit_pct|default(25, true) }}%。分析前後及每 12 小時的涵蓋性尚未判定。</p>{% endif %}
                   {% if file.role in ['BK','ICBK','CCBK'] %}<p class="w785s-small">空白依年度管制資料（Phyon_Control_年度.csv）的化合物 MDL × 方法設定倍率逐項比較；未建立英中／檢項對照或 MDL 缺漏者顯示待核對，未檢出（Area=0）只作 BK 暫符合試判，不視為定量零；正式品管仍需審核原始訊號、方法判定及 CCV 涵蓋。</p>{% endif %}
                   <p class="w785s-small">內標 Area 對檢量線平均：{{ '%.2f%%'|format(file.is_area_cal_percent) if file.is_area_cal_percent is not none else '未評估' }}；{{ '符合' if file.is_area_cal_pass else ('不符合' if file.is_area_cal_pass is not none else '未評估') }}。最近 CCV 對照：未評估。</p>
@@ -98,13 +128,13 @@
                   } %}
                   {% set rt_state_labels = {'PASS':'符合', 'FAIL':'不符合',
                     'NOT_DETECTED':'未偵測', 'NOT_EVALUATED':'未評估'} %}
-                   <p class="w785s-result-legend">保留全部 TARGET、IS 與 SS 明細。Area=0 且屬有效未檢出狀態時，BK／ICBK／CCBK 的樣品濃度與結果狀態顯示「&lt;2MDL」（須具有效年度 MDL 對照）；一般樣品顯示「ND&lt;MDL值」及「MDL=MDL值」，以 mg/L 顯示，一般樣品未檢出預設以原始年度 MDL 顯示；每份稀釋樣品可透過上方 Checkbox 選擇是否乘上稀釋倍數。缺少 MDL 時顯示待核對，不能視為合格。未檢出不代表濃度為零，也不表示已核定；原有 R.T.、濃度及 QA/QC 試算快照均不變。</p>
+                   <p class="w785s-result-legend">保留全部 TARGET、IS 與 SS 明細。Area=0 且屬有效未檢出狀態時，BK／ICBK／CCBK 的樣品濃度與結果狀態顯示「&lt;2MDL」（須具有效年度 MDL 對照）；一般樣品及 DUP 顯示「&lt;ND=MDL值」及「MDL=MDL值」，以 mg/L 顯示，一般樣品未檢出預設以原始年度 MDL 顯示；每份稀釋樣品可透過上方 Checkbox 選擇是否乘上稀釋倍數。缺少 MDL 時顯示待核對，不能視為合格。未檢出不代表濃度為零，也不表示已核定；原有 R.T.、濃度及 QA/QC 試算快照均不變。</p>
                   <form method="post" action="{{ url_for('w785_calibration_bp.samples_report_select', batch_id=batch.batch_id) }}" class="w785s-selection-form">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                     <input type="hidden" name="result_id" value="{{ history.result_id }}">
                     <input type="hidden" name="file_id" value="{{ file.file_id }}">
                   <div class="w785s-scroll"><table class="w785s-table w785s-result-table"><thead><tr>
-                    <th scope="col"><label style="display:inline-flex;flex-direction:column;align-items:center;gap:3px"><input type="checkbox" class="w785s-select-all" aria-label="全選本檔 TARGET" title="全選／取消全選本檔 TARGET">出具</label></th><th scope="col">序號</th><th>化合物（英文）</th><th>EXAMNO</th><th>角色</th><th>R.T.（min）</th><th>R.T. 判定</th><th>測定溶液（mg/L）</th><th>樣品濃度（mg/L）</th><th>SS 回收率</th><th>查核誤差</th><th>BK 上限（mg/L）</th><th>結果狀態</th>
+                    <th scope="col"><label style="display:inline-flex;flex-direction:column;align-items:center;gap:3px"><input type="checkbox" class="w785s-select-all" aria-label="全選本檔 TARGET" title="全選／取消全選本檔 TARGET">出具</label></th><th scope="col">序號</th><th>化合物（英文）</th><th>EXAMNO</th><th>角色</th><th>R.T.（min）</th><th>R.T. 判定</th><th>稀釋倍數</th><th>感應值 (Area)</th><th>RF 值</th><th>樣品濃度（mg/L）</th><th>回收率／查核誤差 (%)</th><th>BK 上限（mg/L）</th><th>結果狀態</th>
                   </tr></thead><tbody>
                   {% set visible = namespace(n=0) %}
                   {% for r in file.results %}
@@ -126,17 +156,16 @@
                   {% set rt_state = (r.rt_status or 'NOT_EVALUATED')|upper %}
                   {% set state_class = 'w785s-state-bad' if state in ['IS_FAIL','SS_FAIL','RT_OUT_OF_RANGE','FAIL','MISSING_IS_OR_RF','MISSING','CCV_POINT_FAIL','BK_FAIL'] else ('w785s-state-ok' if state in ['IS_PASS','SS_PASS','PASS','CCV_POINT_PASS','BK_PASS','BK_NONDETECT_PROVISIONAL'] else ('w785s-state-warn' if state == 'NON_DETECT' else 'w785s-state-neutral')) %}
                   <tr><td>{% if r.role == 'TARGET' %}<input type="hidden" name="visible" value="{{ r.report_selection_key }}"><input type="checkbox" name="selected" data-default-selected="{{ '1' if r.report_default_selected else '0' }}" value="{{ r.report_selection_key }}" {% if r.report_selected %}checked{% endif %} aria-label="出具 {{ r.compound }}" title="{% if file.role != 'SAMPLE' %}QA/QC 預設納入紀錄{% elif is_nd %}未檢出，可依 MDL 對照選擇出具（目前僅為試算）{% elif r.concentration_class == 'BELOW_MDL' %}測定值低於 MDL，請審慎確認{% elif r.concentration_class == 'BELOW_QDL' %}測定值低於 QDL，請審慎確認{% elif r.concentration_class == 'LIMIT_PENDING' or not r.concentration_class %}限值不足或未完成判定{% else %}達 QDL{% endif %}">{% else %}<span aria-label="內標或擬似標準品不需選擇">—</span>{% endif %}</td><td>{{ '%02d'|format(visible.n) }}</td><td>{{ r.compound }}</td><td title="{{ r.linked_chinese_name|default('', true) }}">{{ r.examno|default('待對照' if r.role == 'TARGET' else '—', true) }}</td><td>{{ r.role }}</td>
-                    <td class="w785s-row-result">{{ '%.2f'|format(r.rt_min) if r.rt_min is defined and r.rt_min is not none else '—' }}</td>
+                    <td class="w785s-row-result">{{ r.record_rt|default(('%.3f'|format(r.rt_sec/60) if r.rt_sec is defined and r.rt_sec is not none else '—')) }}</td>
                     <td class="w785s-cell-state {{ 'w785s-state-ok' if rt_state == 'PASS' else ('w785s-state-bad' if rt_state == 'FAIL' else 'w785s-state-neutral') }}" title="原始代碼：{{ rt_state }}">{{ rt_state_labels.get(rt_state, rt_state) }}</td>
-                    <td class="w785s-row-result">{{ '—' if is_nd else ('%.6f'|format(r.original_solution_ug_l / 1000) if r.original_solution_ug_l is not none else '—') }}</td>
-                    <td class="w785s-row-result">{% if is_bk_nd %}{{ '<2MDL' if has_bk_limit else 'MDL 待核對' }}{% elif is_sample_nd or is_below_mdl %}{{ 'ND<' ~ ('%.6f'|format(sample_mdl_mg_l)) if sample_mdl_mg_l is not none else 'MDL 待核對' }}{% elif is_below_qdl %}{{ '<' ~ ('%.6f'|format(diluted_result_mg_l)) if diluted_result_mg_l is not none else '濃度待核對' }}{% else %}{{ '%.6f'|format(r.concentration_ug_l / 1000) if r.concentration_ug_l is not none else '—' }}{% endif %}</td>
-                    <td>{{ '%.2f%%'|format(r.ss_recovery_pct) if r.ss_recovery_pct is not none else '—' }}</td>
-                    <td>{{ '%+.2f%%'|format(r.check_error_pct) if r.check_error_pct is defined and r.check_error_pct is not none else '—' }}</td>
+                    <td class="w785s-row-result">{{ file.factor }}</td><td class="w785s-row-result">{{ '%.0f'|format(r.area) if r.area is defined and r.area is not none else '—' }}</td><td class="w785s-row-result">{{ '%.3f'|format(r.record_rf) if r.record_rf is defined and r.record_rf is not none else '—' }}</td>
+                    <td class="w785s-row-result">{{ rec.concentration(file,r)|trim }}</td>
+                    <td>{{ '%.2f%%'|format(r.ss_recovery_pct) if r.role == 'SS' and r.ss_recovery_pct is not none else ('%+.2f%%'|format(r.check_error_pct) if r.check_error_pct is defined and r.check_error_pct is not none else '—') }}</td>
                     <td>{{ '%.6f'|format(r.blank_limit_ug_l / 1000) if r.blank_limit_ug_l is defined and r.blank_limit_ug_l is not none else '—' }}</td>
-                    <td class="w785s-cell-state {{ state_class }}" title="原始代碼：{{ state }}">{% if is_bk_nd %}{{ '<2MDL' if has_bk_limit else 'MDL 待核對' }}{% elif is_sample_nd or is_below_mdl %}{{ 'MDL=' ~ ('%.6f'|format(sample_mdl_mg_l)) if sample_mdl_mg_l is not none else 'MDL 待核對' }}{% elif is_below_qdl %}測定值&lt;ND{% else %}{{ result_state_labels.get(state, state) }}{% endif %}</td></tr>
+                    <td class="w785s-cell-state {{ state_class }}" title="原始代碼：{{ state }}">{{ rec.remark(file,r)|trim }}</td></tr>
                   {% endfor %}
                   {% if visible.n == 0 %}
-                  <tr><td colspan="13" class="w785s-small">本檔沒有可顯示的化合物結果。</td></tr>
+                  <tr><td colspan="14" class="w785s-small">本檔沒有可顯示的化合物結果。</td></tr>
                   {% endif %}
                   </tbody></table></div>
                   {% if visible.n %}<div class="w785s-selection-actions" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:8px"><button type="button" class="w785s-trial-tool w785s-restore-default">恢復預設</button><label>異常勾選原因 <input class="w785s-input" name="reason" maxlength="240" placeholder="例如：人工確認"></label><button class="eacs-button eacs-button-primary" type="submit">保存出具選擇</button><span class="w785s-small">非預設勾選須填原因；全選及恢復預設僅變更本檔畫面，須保存才生效。不改寫試算或直接匯出</span></div>{% endif %}
@@ -178,4 +207,8 @@
     sync();
   });
 })();
+</script>
+
+<script>
+document.querySelectorAll('.w785-record-print').forEach(function(b){b.addEventListener('click',async function(){if(b.disabled)return;var msg=b.nextElementSibling;msg.textContent='';b.disabled=true;try{var res=await fetch(b.dataset.url+'&check=1',{credentials:'same-origin'});var data=await res.json();if(!res.ok||!data.ok){msg.textContent=data.message||'無法列印';return;}var w=window.open(b.dataset.url,'_blank');if(w){w.opener=null;}else{var a=document.createElement('a');a.href=b.dataset.url;a.target='_blank';a.rel='noopener';a.textContent='開啟列印預覽';msg.appendChild(a);}}catch(e){msg.textContent='無法檢查報表設定，請重新登入或整理。';}finally{b.disabled=false;b.blur();}});});
 </script>

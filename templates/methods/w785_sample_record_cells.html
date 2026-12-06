@@ -1,0 +1,40 @@
+{%- macro concentration(file,r) -%}{%- set state = (r.status or 'NOT_EVALUATED')|upper -%}
+                   {# Stage05G9K: distinguish BK provisional no-peak and SAMPLE ND from missing rows. #}
+                   {%- set is_nd = (r.role == 'TARGET' and r.area is defined and r.area is not none and (r.area|float) == 0 and state in ['NON_DETECT','BK_NONDETECT_PROVISIONAL','BK_NONDETECT_REVIEW']) -%}
+                   {%- set is_bk_nd = (is_nd and file.role in ['BK','ICBK','CCBK']) -%}
+                   {%- set is_sample_nd = (is_nd and file.role in ['SAMPLE','DUP']) -%}
+                   {%- set has_mdl = (r.mdl_ug_l is defined and r.mdl_ug_l is not none and (r.mdl_ug_l|float) > 0) -%}
+                   {%- set has_bk_limit = (r.blank_limit_ug_l is defined and r.blank_limit_ug_l is not none and (r.blank_limit_ug_l|float) > 0) -%}
+                   {%- set dilution = (file.factor|float) if file.factor is defined and file.factor is not none else 1.0 -%}
+                   {%- set sample_mdl_mg_l = ((r.mdl_ug_l|float) * (dilution if file.nd_dilute_mdl else 1.0) / 1000.0) if has_mdl and dilution > 0 else none -%}
+                   {%- set is_below_mdl = (file.role in ['SAMPLE','DUP'] and r.role == 'TARGET' and (state == 'SAMPLE_BELOW_MDL' or (file.role == 'DUP' and r.rt_status == 'PASS' and has_mdl and r.original_solution_ug_l is defined and r.original_solution_ug_l is not none and r.original_solution_ug_l < r.mdl_ug_l)) and r.area is defined and r.area is not none and (r.area|float) > 0) -%}
+                   {%- set is_below_qdl = (file.role in ['SAMPLE','DUP'] and r.role == 'TARGET' and (state == 'SAMPLE_BELOW_QDL' or (file.role == 'DUP' and r.rt_status == 'PASS' and has_mdl and r.qdl_ug_l is defined and r.qdl_ug_l is not none and r.original_solution_ug_l is defined and r.original_solution_ug_l is not none and r.mdl_ug_l <= r.original_solution_ug_l < r.qdl_ug_l)) and r.area is defined and r.area is not none and (r.area|float) > 0) -%}
+                   {%- set diluted_result_mg_l = (r.concentration_ug_l|float / 1000.0) if r.concentration_ug_l is not none else none -%}
+                  {%- if is_bk_nd -%}{{ '<2MDL' if has_bk_limit else 'MDL 待核對' }}{%- elif is_sample_nd or is_below_mdl -%}{{ '<ND=' ~ ('%.6f'|format(sample_mdl_mg_l)) if sample_mdl_mg_l is not none else 'MDL 待核對' }}{%- elif is_below_qdl -%}{{ '<' ~ ('%.6f'|format(diluted_result_mg_l)) if diluted_result_mg_l is not none else '濃度待核對' }}{%- else -%}{{ '%.6f'|format(r.concentration_ug_l / 1000) if r.concentration_ug_l is not none else '—' }}{%- endif -%}{%- endmacro -%}
+{%- macro remark(file,r) -%}{%- set result_state_labels = {
+                    'TRIAL_ONLY': '', 'IS_PASS': '內標符合', 'IS_FAIL': '內標不符合',
+                    'SS_PASS': '擬似標準品符合', 'SS_FAIL': '擬似標準品不符合',
+                    'NON_DETECT': '<ND（未檢出）', 'RT_OUT_OF_RANGE': '滯留時間不符合',
+                    'MISSING_IS_OR_RF': '缺少內標或 RF', 'MISSING': '缺少量測資料',
+                    'NOT_EVALUATED': '未評估', 'PASS': '符合', 'FAIL': '不符合',
+                    'CCV_POINT_PASS': '符合', 'CCV_POINT_FAIL': '查核不符合',
+                    'CCV_PENDING': '查核待確認', 'BK_MDL_PENDING': '待 MDL 對照',
+                    'BK_PASS': '<2MDL', 'BK_FAIL': '不符合（≥2MDL）',
+                    'BK_NONDETECT_REVIEW': '未偵測（待核對）',
+                    'BK_NONDETECT_PROVISIONAL': 'BK 未檢出（待查核）',
+                    'SAMPLE_BELOW_MDL': '<ND', 'SAMPLE_BELOW_QDL': '<QDL',
+                    'SAMPLE_ABOVE_QDL': '', 'SAMPLE_LIMIT_PENDING': '限值待確認'
+                  } -%}
+                  {%- set state = (r.status or 'NOT_EVALUATED')|upper -%}
+                   {# Stage05G9K: distinguish BK provisional no-peak and SAMPLE ND from missing rows. #}
+                   {%- set is_nd = (r.role == 'TARGET' and r.area is defined and r.area is not none and (r.area|float) == 0 and state in ['NON_DETECT','BK_NONDETECT_PROVISIONAL','BK_NONDETECT_REVIEW']) -%}
+                   {%- set is_bk_nd = (is_nd and file.role in ['BK','ICBK','CCBK']) -%}
+                   {%- set is_sample_nd = (is_nd and file.role in ['SAMPLE','DUP']) -%}
+                   {%- set has_mdl = (r.mdl_ug_l is defined and r.mdl_ug_l is not none and (r.mdl_ug_l|float) > 0) -%}
+                   {%- set has_bk_limit = (r.blank_limit_ug_l is defined and r.blank_limit_ug_l is not none and (r.blank_limit_ug_l|float) > 0) -%}
+                   {%- set dilution = (file.factor|float) if file.factor is defined and file.factor is not none else 1.0 -%}
+                   {%- set sample_mdl_mg_l = ((r.mdl_ug_l|float) * (dilution if file.nd_dilute_mdl else 1.0) / 1000.0) if has_mdl and dilution > 0 else none -%}
+                   {%- set is_below_mdl = (file.role in ['SAMPLE','DUP'] and r.role == 'TARGET' and (state == 'SAMPLE_BELOW_MDL' or (file.role == 'DUP' and r.rt_status == 'PASS' and has_mdl and r.original_solution_ug_l is defined and r.original_solution_ug_l is not none and r.original_solution_ug_l < r.mdl_ug_l)) and r.area is defined and r.area is not none and (r.area|float) > 0) -%}
+                   {%- set is_below_qdl = (file.role in ['SAMPLE','DUP'] and r.role == 'TARGET' and (state == 'SAMPLE_BELOW_QDL' or (file.role == 'DUP' and r.rt_status == 'PASS' and has_mdl and r.qdl_ug_l is defined and r.qdl_ug_l is not none and r.original_solution_ug_l is defined and r.original_solution_ug_l is not none and r.mdl_ug_l <= r.original_solution_ug_l < r.qdl_ug_l)) and r.area is defined and r.area is not none and (r.area|float) > 0) -%}
+                   {%- set diluted_result_mg_l = (r.concentration_ug_l|float / 1000.0) if r.concentration_ug_l is not none else none -%}
+                  {%- if is_bk_nd -%}{{ '<2MDL' if has_bk_limit else 'MDL 待核對' }}{%- elif is_sample_nd or is_below_mdl -%}{{ 'MDL=' ~ ('%.6f'|format(sample_mdl_mg_l)) if sample_mdl_mg_l is not none else 'MDL 待核對' }}{%- elif is_below_qdl -%}測定值低於 QDL{%- elif r.role == 'IS' and file.record_is_limits is defined and file.record_is_limits -%}{{ '%.0f'|format(file.record_is_limits.low|round(0,'ceil')) }}～{{ '%.0f'|format(file.record_is_limits.high|round(0,'floor')) }}{%- if state != 'IS_PASS' -%} {{ result_state_labels.get(state,state) }}{%- endif -%}{%- else -%}{{ result_state_labels.get(state, state) }}{%- endif -%}{%- endmacro -%}

@@ -346,7 +346,12 @@ def _samples_detail_view(batch_id, calculation_page):
     from services.w785_result_display_preference import get_preferences, W785DisplayPreferenceError
     # A display preference never changes the immutable scientific snapshot.
     display_preferences = get_preferences([str(h['result_id']) for h in trial_history], str(user_id))
+    from services.w785_sample_record_view import decorate_history
     for history in trial_history:
+        try:
+            decorate_history(history, batch)
+        except (ValueError, KeyError, TypeError) as exc:
+            history['record_error'] = str(exc)
         for file in history['result'].get('files') or []:
             file['nd_dilute_mdl'] = display_preferences.get((str(history['result_id']), str(file['file_id'])), False)
             for row in file.get('results') or []:
@@ -828,3 +833,112 @@ def samples_bfb_save(batch_id):
     except BFBError as exc:
         flash(str(exc),'warning')
     return redirect(url_for('w785_calibration_bp.samples_quality_detail',batch_id=batch_id,**({'result_id':result_id} if result_id else {})))
+
+
+# Stage06A8: read-only calibration print, pinned to exact scientific bytes.
+@w785_calibration_bp.route('/analysis/w785/calibrations/<calibration_id>/versions/<snapshot_id>/print/<kind>', methods=['GET'])
+@login_required
+def calibration_print(calibration_id, snapshot_id, kind):
+    import hashlib, json
+    from datetime import timedelta
+    from sqlalchemy import select
+    from database import SessionLocal
+    from services.w785_calculation_service import calculation_table
+    from services.report_setting_service import load_report_setting
+    codes = {'rf':'W785_CAL_RF','rt':'W785_CAL_RT','icv':'W785_CAL_CHECK'}
+    if kind not in codes: abort(404)
+    context = selected_context()
+    actor = get_current_user() or {}
+    if not (actor.get('user_id') or actor.get('employee_id')): abort(403)
+    try:
+        item = get_calibration(calibration_id)
+    except W785Error:
+        abort(404)
+    assert_same_instrument(item, context)
+    try:
+        db = SessionLocal()
+        try:
+            row = db.execute(select(calculation_table).where(calculation_table.c.CALIBRATION_ID==calibration_id, calculation_table.c.SNAPSHOT_ID==snapshot_id)).mappings().first()
+            if not row: raise ValueError('找不到指定計算版本。')
+            raw = bytes(row['PAYLOAD'])
+            digest = hashlib.sha256(raw).hexdigest()
+            if digest != row['INPUT_SHA256'] or digest != request.args.get('sha') or row['STATUS'] != request.args.get('status'):
+                raise ValueError('計算版本或審核狀態已變更，請重新整理。')
+            if row['STATUS'] not in ('CALCULATED_UNAPPROVED','UNDER_REVIEW','APPROVED','REJECTED','REVOCATION_PENDING','REVOKED'):
+                raise ValueError('此狀態不可列印。')
+            snapshot = {k.lower():v for k,v in row.items() if k != 'PAYLOAD'}
+            result = json.loads(raw.decode('utf-8'))
+        finally:
+            db.close()
+        if result.get('format_version',0)<3 or (result.get('scientific_rounding') or {}).get('rt_mean_digits')!=3 or len(result.get('results') or [])!=65 or any(len(r.get('points') or [])!=6 for r in result['results']):
+            raise ValueError('快照資料不完整或為舊版精度，請核對計算紀錄。')
+        from services.w785_raw_revision_service import source_matches
+        if not source_matches(result,item['payload']):
+            raise ValueError('快照與目前原始資料不符，請核對修正歷程。')
+        if kind=='icv' and any(not r.get('icv') or 'area' not in r['icv'] for r in result['results']):
+            raise ValueError('ICV 快照資料不完整。')
+        setting,error=load_report_setting({'REPORT_CODE':codes[kind]})
+        if error or not setting: raise ValueError(error or '缺少報表設定。')
+        if any(not str(setting.get(k) or '').strip() for k in ('COMPANY_NAME','FORM_TITLE','DOC_NO','REVISION','ISSUE_DATE','EFFECTIVE_DATE')):
+            raise ValueError('文件管制欄位不完整。')
+        effective=datetime.strptime(setting['EFFECTIVE_DATE'].strip().replace('/','-'),'%Y-%m-%d').date()
+        if effective>(datetime.utcnow()+timedelta(hours=8)).date(): raise ValueError('文件尚未生效。')
+    except (OSError,ValueError,TypeError,KeyError) as exc:
+        if request.args.get('check')=='1': return {'ok':False,'message':str(exc)},422
+        flash(str(exc),'warning')
+        return redirect(url_for('w785_calibration_bp.detail',calibration_id=calibration_id)+'#w785-'+kind)
+    if request.args.get('check')=='1': return {'ok':True},200
+    def css_string(value):
+        return '"'+''.join('\\%06x'%ord(c) for c in str(value))+'"'
+    header_css={'company':css_string(setting['COMPANY_NAME']),'document':css_string(setting['DOC_NO']+' 版次：'+setting['REVISION']),'issue':css_string('發行日期：'+setting['ISSUE_DATE'])}
+    return render_template('methods/w785_calibration_print.html',kind=kind,selected=item,snapshot=snapshot,result=result,report_setting=setting,header_css=header_css,local_minute=_w785_local_minute)
+
+
+@w785_calibration_bp.route('/analysis/w785/samples/<batch_id>/calculation/<result_id>/<file_id>/print', methods=['GET'])
+@login_required
+def sample_record_print(batch_id, result_id, file_id):
+    from services.w785_sample_service import get_batch, W785SampleError
+    from services.w785_result_service import list_results
+    from services.w785_sample_record_view import decorate_history
+    from services.w785_result_display_preference import get_preferences
+    from services.report_setting_service import load_report_setting
+    from services.w785_sequence_service import calculation_view, parse_acquire_time
+    from datetime import timedelta
+    context = selected_context()
+    actor = get_current_user() or {}
+    user_id = str(actor.get('user_id') or actor.get('employee_id') or '').strip()
+    if not user_id: abort(403)
+    try:
+        batch = get_batch(batch_id, context['instrument_id'], user_id)
+        calibration = get_calibration(batch['calibration_id'])
+    except (W785SampleError, W785Error):
+        abort(404)
+    assert_same_instrument(calibration, context)
+    history = next((h for h in list_results(batch_id,user_id) if str(h['result_id'])==result_id),None)
+    if not history: abort(404)
+    try:
+        if history['status'] != 'SAMPLE_CALCULATED_UNAPPROVED' or history['input_sha256'] != request.args.get('sha'):
+            raise ValueError('試算版本已變更，請重新整理。')
+        decorate_history(history,batch)
+        view = calculation_view(history['result'],batch['sequence'])
+        if not view['valid'] or not view['frozen']: raise ValueError('子批次歸屬無法核對。')
+        subgroup = next((g for g in view['groups'] if any(str(f['file_id'])==file_id for f in g['files'])),None)
+        if not subgroup: abort(404)
+        file = next(f for f in subgroup['files'] if str(f['file_id'])==file_id)
+        if sum(r['role']=='IS' and r['compound'].casefold()=='fluorobenzene' for r in file['results']) != 1:
+            raise ValueError('缺少唯一 Fluorobenzene 內標紀錄。')
+        file['nd_dilute_mdl'] = get_preferences([result_id],user_id).get((result_id,file_id),False)
+        file['record_date'] = parse_acquire_time(file['record_date']).strftime('%Y-%m-%d %H:%M:%S')
+        setting,error = load_report_setting({'REPORT_CODE':'W785_SAMPLE_RESULT'})
+        if error or not setting: raise ValueError(error or '缺少報表設定。')
+        if any(not str(setting.get(k) or '').strip() for k in ('COMPANY_NAME','FORM_TITLE','DOC_NO','REVISION','ISSUE_DATE','EFFECTIVE_DATE')): raise ValueError('文件管制欄位不完整。')
+        if datetime.strptime(setting['EFFECTIVE_DATE'].strip().replace('/','-'),'%Y-%m-%d').date() > (datetime.utcnow()+timedelta(hours=8)).date(): raise ValueError('文件尚未生效。')
+    except (ValueError,KeyError,TypeError,OSError) as exc:
+        if request.args.get('check')=='1': return {'ok':False,'message':str(exc)},422
+        flash(str(exc),'warning')
+        return redirect(url_for('w785_calibration_bp.samples_calculation_detail',batch_id=batch_id))
+    if request.args.get('check')=='1': return {'ok':True},200
+    def css_string(value):
+        return '"'+''.join('\\%06x'%ord(c) for c in str(value))+'"'
+    header_css={'company':css_string(setting['COMPANY_NAME']),'document':css_string(setting['DOC_NO']+' 版次：'+setting['REVISION']),'issue':css_string('發行日期：'+setting['ISSUE_DATE'])}
+    return render_template('methods/w785_sample_record_print.html',file=file,subgroup=subgroup,batch=batch,instrument=context,calibration=calibration,report_setting=setting,header_css=header_css)
