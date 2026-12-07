@@ -23,6 +23,9 @@ def validate_data(data, method):
         for key in ('time',):
             if not isinstance(row.get(key,''),str) or len(row.get(key,'')) > 16:
                 raise ValueError('時間格式不符。')
+        if 'sampling_date_override' in row:
+            from services.e215_validation_service import validate_date_override
+            validate_date_override(row['sampling_date_override'])
         for key in ('sampled_at','received_at'):
             if key in row and (not isinstance(row[key],str) or len(row[key])>19):
                 raise ValueError('樣品日期時間格式不符。')

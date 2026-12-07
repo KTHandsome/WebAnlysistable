@@ -25,7 +25,11 @@ def normalize_data(data):
     result=deepcopy(data)
     for i,batch in enumerate(result.get('batches',[])):
         for row in result.get('samples',[])[i*10:i*10+10]:
-            if 'sampled_at' not in row:
+            if 'sampling_date_override' in row:
+                day=row['sampling_date_override'] or batch.get('sampling_date','')
+                clock=row.get('time','')
+                row['sampled_at']=day+'T'+clock if day and clock else ''
+            elif 'sampled_at' not in row:
                 day=batch.get('sampling_date','');clock=row.get('time','')
                 row['sampled_at']=day+'T'+clock if day and clock else ''
             if 'received_at' not in row:

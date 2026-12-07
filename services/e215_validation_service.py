@@ -4,14 +4,28 @@ from datetime import date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
 
 
-def _batch_dates(fields, prefix):
+def validate_date_override(value):
+    """Empty means inherit; non-empty dates must be real ISO calendar dates."""
+    if not isinstance(value, str) or (value and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value)):
+        raise ValueError('個別採樣日期格式錯誤。')
+    if value:
+        date.fromisoformat(value)
+    return value
+
+
+def effective_sampling_date(row, default):
+    override = validate_date_override(row.get('sampling_date_override', ''))
+    return date.fromisoformat(override or default)
+
+
+def _batch_dates(fields, prefix, require_default=True):
     try:
         if not all(isinstance(v, str) for v in fields[3:6]) or len(fields) != 6:
             raise ValueError("Invalid date fields")
         for value in fields[4:6]:
             if not re.fullmatch(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?", value):
                 raise ValueError("Expected local date and time")
-        sampling = date.fromisoformat(fields[3])
+        sampling = date.fromisoformat(fields[3]) if fields[3] or require_default else None
         start = datetime.fromisoformat(fields[4])
         end = datetime.fromisoformat(fields[5])
         if start.tzinfo is not None or end.tzinfo is not None:
@@ -19,7 +33,7 @@ def _batch_dates(fields, prefix):
     except (ValueError, TypeError, IndexError):
         raise ValueError(prefix + '採樣日期或培養起迄日期／時間未填或格式錯誤。')
     # e215-sampling-date-order-v1
-    if sampling > start.date():
+    if require_default and sampling is not None and sampling > start.date():
         raise ValueError(prefix + '採樣日期不可晚於培養起始日期。')
     duration = end - start
     if not timedelta(hours=18) <= duration <= timedelta(hours=22):
@@ -46,8 +60,9 @@ def validate_batches(batches, include_ecoli=False):
         raise ValueError('查無可驗證的 E215 批次資料。')
     for index, batch in enumerate(batches, 1):
         prefix = '批次 {}：'.format(index)
-        sampling, start = _batch_dates(batch.get('fields', []), prefix)
         rows = batch.get('rows') or []
+        require_default = any(not row.get('sampling_date_override') for row in rows[1:]) or len(rows) <= 1
+        sampling, start = _batch_dates(batch.get('fields', []), prefix, require_default)
         if not rows or rows[0].get('sample_id') != '實驗室空白':
             raise ValueError(prefix + '缺少實驗室空白。')
         blank = rows[0]
@@ -66,5 +81,9 @@ def validate_batches(batches, include_ecoli=False):
                 sampled = time.fromisoformat(text)
             except (TypeError, ValueError):
                 raise ValueError(prefix + name + '：請填寫有效的採樣時間。')
-            if sampling == start.date() and start <= datetime.combine(sampling, sampled):
-                raise ValueError(prefix + name + '：同日採樣時，培養起始時間必須晚於採樣時間。')
+            try:
+                sample_day = effective_sampling_date(row, batch['fields'][3])
+            except (ValueError, TypeError):
+                raise ValueError(prefix + name + '：請填寫有效的採樣日期。')
+            if start <= datetime.combine(sample_day, sampled):
+                raise ValueError(prefix + name + '：培養起始時間必須晚於採樣日期時間。')

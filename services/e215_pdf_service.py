@@ -41,6 +41,8 @@ def build_coliform_pdf(batches, report, preview=False, include_ecoli=False):
     width, height = A4
     left, right = 24, width - 24
     pages = []
+    per_sample = True  # also display actual dates for legacy records
+    capacity = 24
     for batch_no, batch in enumerate(batches, 1):
         current, spans = [], []
         for row in batch["rows"]:
@@ -53,14 +55,18 @@ def build_coliform_pdf(batches, report, preview=False, include_ecoli=False):
                     output = next((x for x in line["outputs"] if x["analyte"] == analyte), None)
                     if output is None or len(line["counts"]) < offset + 2:
                         raise ValueError("正式紀錄缺少 {} 結果，請確認原始紀錄。".format(analyte))
-                    group.append([row["sample_id"], label, row["time"] or "—", row["tray"],
+                    sampling = row["time"] or "—"
+                    if per_sample and row["sample_id"] != "實驗室空白":
+                        day = row.get("sampling_date_override") or batch["fields"][3]
+                        sampling = roc(day) + "\n" + sampling
+                    group.append([row["sample_id"], label, sampling, row["tray"],
                                   line["factor"], line["counts"][offset],
                                   line["counts"][offset+1] if row["tray"] == "97" else "—",
                                   output["adjusted"], "是" if line["selected"] else "—",
                                   output["report"] if line["selected"] and not (include_ecoli and analyte == "Coliform") else "-"])
             while group:
-                n = min(len(group), 29)
-                if current and len(current) + n > 29:
+                n = min(len(group), capacity)
+                if current and len(current) + n > capacity:
                     pages.append((batch_no, batch["fields"], current, spans))
                     current, spans = [], []
                 first = len(current) + 1  # table row 0 is the header
@@ -117,19 +123,20 @@ def build_coliform_pdf(batches, report, preview=False, include_ecoli=False):
         pdf.drawCentredString(width / 2, y - 36, title)
         pdf.setFont(FONT, 10.5)
         data = [
-            ("檢驗方法：", fields[0], "採樣日期：", roc(fields[3])),
+            ("檢驗方法：", fields[0], "", ""),
             ("培　養　基：", fields[1], "培養日期/時間(起)：", roc(fields[4], True)),
             ("培養溫度：", str(fields[2]) + "℃", "培養日期/時間(迄)：", roc(fields[5], True)),
         ]
         for i, (label, value, label2, value2) in enumerate(data):
             draw_field(label, value, left, y - 56 - 18*i, 279)
-            draw_field(label2, value2, 318, y - 56 - 18*i, right)
-        headings = ["樣品編號", "檢測項目", "採樣時間", "定量盤\n孔數", "稀釋\n倍數",
+            if label2:
+                draw_field(label2, value2, 318, y - 56 - 18*i, right)
+        headings = ["樣品編號", "檢測項目", "採樣日期\n時間" if per_sample else "採樣時間", "定量盤\n孔數", "稀釋\n倍數",
                     "大孔\n陽性數", "小孔\n陽性數", "查表值\n× 倍數",
                     "選取\n倍數", "報告值\nMPN/100 mL"]
-        col_widths = [91, 64, 47, 42, 38, 40, 40, 53, 42]
+        col_widths = [91, 64, 65 if per_sample else 47, 42, 38, 40, 40, 53, 42]
         col_widths.append(right-left-sum(col_widths))
-        table = Table([headings] + rows, colWidths=col_widths, rowHeights=[33]+[20]*len(rows))
+        table = Table([headings] + rows, colWidths=col_widths, rowHeights=[33]+[24 if per_sample else 20]*len(rows))
         table.setStyle(TableStyle(spans + [
             ("FONTNAME", (0,0), (-1,-1), FONT),
             ("FONTSIZE", (0,0), (-1,-1), 9),
@@ -139,11 +146,14 @@ def build_coliform_pdf(batches, report, preview=False, include_ecoli=False):
             ("BOX", (0,0), (-1,-1), 0.85, black),
         ]))
         _, table_h = table.wrapOn(pdf, right-left, height)
+        if y - 103 - table_h < 90:
+            raise ValueError("表格超過頁尾簽核區。")
         table.drawOn(pdf, left, y - 103 - table_h)
-        pdf.drawString(left, 31, "批次 {}".format(batch_no))
-        if preview:
-            pdf.drawCentredString(width / 2, 31, "預覽｜非正式紀錄")
-        pdf.drawRightString(right, 31, "第 {} 頁 / 共 {} 頁".format(index, len(pages)))
+        pdf.setFont(FONT, 10.5)
+        for position, label in enumerate(("審核：", "驗算：", "檢驗：")):
+            pdf.drawString(left + position * (right-left)/3, 65, label)
+        pdf.setFont(FONT, 9)
+        pdf.drawCentredString(width / 2, 25, "第 {} 頁 / 共 {} 頁".format(index, len(pages)))
         pdf.showPage()
     pdf.save()
     stream.seek(0)

@@ -177,7 +177,7 @@ function timeSelect(value,label,write,dateToo=false){
  return group;
 }
 const newLine=()=>({factor:'1',x:'',y:''});
-function newRow(sid,number,source=null){return {sid,number,time:'',sampled_at:source?.sampled_at||'',received_at:source?.received_at||'',lims_note2:source?.lims_note2||'',remark:source?.lims_note2||'',lines:[newLine()]};}
+function newRow(sid,number,source=null){return {sid,number,time:(source?.sampled_at||'').split('T')[1]||'',sampling_date_override:(source?.sampled_at||'').split('T')[0]||'',sampled_at:source?.sampled_at||'',received_at:source?.received_at||'',lims_note2:source?.lims_note2||'',remark:source?.lims_note2||'',lines:[newLine()]};}
 function newBatch(){return {medium:'m-ENDO-Agar',temperature:'35 ± 1',sampling_date:'',received_at:'',start:'',end:'',blank:{lines:[newLine()]}};}
 function td(tr,node){const c=tr.insertCell();if(node instanceof Node)c.append(node);else c.textContent=node;return c;}
 function render(){
@@ -189,10 +189,30 @@ function render(){
  if(!Object.prototype.hasOwnProperty.call(batch,'inspection_date'))batch.inspection_date={{ form.analysis_start_date|tojson }};
  const timeCheck=document.createElement('div');timeCheck.dataset.timeCheck=String(index);timeCheck.setAttribute('role','status');section.append(timeCheck);
  const meta=document.createElement('div');meta.className='mf-meta';
- for(const [key,label,type] of [['method','檢驗方法','readonly'],['medium','培養基','text'],['temperature','培養溫度（°C）','text'],['inspection_date','檢驗分析日期','date'],['start','培養起始日期／時間','datetime'],['end','培養終止日期／時間','datetime']]){
+  const dateControls=[];
+  function syncSampling(row,day,clock){
+   row.time=clock;const effective=row.sampling_date_override||batch.sampling_date||'';
+   row.sampled_at=effective&&clock?effective+'T'+clock:'';
+   day.value=effective;day.title=row.sampling_date_override?'個別指定日期':'沿用預設採樣日期';
+  }
+  function samplingControl(row){
+   if(!Object.prototype.hasOwnProperty.call(row,'sampling_date_override')){
+    const old=(row.sampled_at||'').split('T');
+    row.sampling_date_override=old[0]||'';row.time=old[1]||row.time||'';
+   }
+   const wrapper=document.createElement('div');wrapper.style.display='grid';wrapper.style.gap='3px';
+   const day=input('date',row.sampling_date_override||batch.sampling_date,'採樣日期');
+   const reset=document.createElement('button');reset.type='button';reset.className='eacs-button';reset.textContent='沿用預設';
+   const refresh=()=>syncSampling(row,day,row.time||'');
+   day.addEventListener('change',()=>{row.sampling_date_override=day.value;refresh();});
+   reset.addEventListener('click',()=>{row.sampling_date_override='';refresh();invalidate();});
+   wrapper.append(day,timeSelect(row.time||'','採樣時間',v=>syncSampling(row,day,v)),reset);
+   dateControls.push(refresh);refresh();return wrapper;
+  }
+ for(const [key,label,type] of [['method','檢驗方法','readonly'],['medium','培養基','text'],['temperature','培養溫度（°C）','text'],['inspection_date','檢驗分析日期','date'],['sampling_date','預設採樣日期','date'],['start','培養起始日期／時間','datetime'],['end','培養終止日期／時間','datetime']]){
   const wrap=document.createElement('label');wrap.textContent=label;let control;
   if(type==='datetime')control=timeSelect(batch[key]||'',label,v=>batch[key]=v,true);
-  else {control=input(type==='readonly'?'text':type,type==='readonly'?{{ control.EM_NO|tojson }}:batch[key],label);control.readOnly=type==='readonly';control.addEventListener('input',()=>batch[key]=control.value);}
+  else {control=input(type==='readonly'?'text':type,type==='readonly'?{{ control.EM_NO|tojson }}:batch[key],label);control.readOnly=type==='readonly';control.addEventListener('input',()=>{batch[key]=control.value;if(key==='sampling_date')dateControls.forEach(fn=>fn());});}
   wrap.append(control);meta.append(wrap);
  }section.append(meta);
  const scroll=document.createElement('div');scroll.style.overflowX='auto';const table=document.createElement('table');table.className='mf-table';
@@ -203,7 +223,7 @@ function render(){
  for(const row of rows){
   const tr=body.insertRow();tr.dataset.sid=row.sid;
   if(row.blank)td(tr,row.number);else{const name=input('text',row.number,'樣品編號');name.maxLength=64;name.addEventListener('input',()=>row.number=name.value);td(tr,name);}
-  td(tr,row.blank?'—':timeSelect(row.sampled_at||'','採樣日期時間',v=>{row.sampled_at=v;row.time=v.split('T')[1]||'';},true));
+  td(tr,row.blank?'—':samplingControl(row));
   td(tr,row.blank?'—':timeSelect(row.received_at||'','收檢日期時間',v=>row.received_at=v,true));
   const details=document.createElement('div');const lines=document.createElement('table');lines.className='mf-rows';
   const lineColumns=document.createElement('colgroup');for(const width of [27,10,23,23,17]){const col=document.createElement('col');col.style.width=width+'%';lineColumns.append(col);}lines.append(lineColumns);

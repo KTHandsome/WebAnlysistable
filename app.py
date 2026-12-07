@@ -809,6 +809,11 @@ def e215_manual_entry():
                         raise ValueError("Invalid dilutions")
                     if row.get("tray") not in ("", "51", "97") or not isinstance(row.get("time"), str) or len(row["time"]) > 16:
                         raise ValueError("Invalid sample fields")
+                    if "sampling_date_override" in row:
+                        from services.e215_validation_service import validate_date_override
+                        validate_date_override(row["sampling_date_override"])
+                        if row_index == 0 and row["sampling_date_override"]:
+                            raise ValueError("Blank must not have a sampling date")
                     if not isinstance(row.get("remark", ""), str) or len(row.get("remark", "")) > 300:
                         raise ValueError("Invalid sample remark")
                     dual = item["EXAMNO"] in ("W-E21502", "D-E21502", "G-E21502")

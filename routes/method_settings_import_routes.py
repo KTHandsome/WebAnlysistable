@@ -304,7 +304,7 @@ def method_settings_import():
                                      + " 列：REPORT_CODE 不可空白。"
                                 )    
 
-                            # membrane-manual-csv-validation-v1
+                            # membrane-manual-csv-validation-v2
                             if method_code.upper() in {"E202", "E230"} and data_entry_mode == "MANUAL":
                                 # Membrane methods do not use instrument calibration or derived QDL.
                                 for field_name in ("CATEGORY_CODE", "EXAMNAME"):
@@ -312,9 +312,13 @@ def method_settings_import():
                                         validation_errors.append(
                                             f"第 {row_index} 列：{field_name} 不可空白。"
                                         )
-                                if report_code != "COLIFORM_RECORD":
+                                expected_report_code = {
+                                    "E202": "E202_RECORD",
+                                    "E230": "COLIFORM_RECORD",
+                                }[method_code.upper()]
+                                if report_code != expected_report_code:
                                     validation_errors.append(
-                                        f"第 {row_index} 列：{method_code} 的 REPORT_CODE 必須是 COLIFORM_RECORD。"
+                                        f"第 {row_index} 列：{method_code} 的 REPORT_CODE 必須是 {expected_report_code}。"
                                     )
                                 if active not in {"Y", "N"}:
                                     validation_errors.append(

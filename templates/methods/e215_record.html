@@ -115,12 +115,12 @@
 {% for batch in batches %}
 <section class="eacs-card">
   <h3>批次 {{ loop.index }}</h3>
-  <p>檢驗方法：{{ batch.fields[0] }}　培養基：{{ batch.fields[1] }}　培養溫度：{{ batch.fields[2] }} °C　採樣日期：{{ batch.fields[3] }}　培養起迄：{{ batch.fields[4] }} ～ {{ batch.fields[5] }}</p>
+  <p>檢驗方法：{{ batch.fields[0] }}　培養基：{{ batch.fields[1] }}　培養溫度：{{ batch.fields[2] }} °C　預設採樣日期：{{ batch.fields[3] or "—" }}　培養起迄：{{ batch.fields[4] }} ～ {{ batch.fields[5] }}</p>
   <div style="overflow-x:auto"><table class="eacs-table">
-    <thead><tr><th>樣品編號</th><th>採樣時間</th><th>定量盤</th><th>選取倍數</th><th>稀釋倍數</th><th>項目</th><th>大孔</th><th>小孔</th><th>查表值 × 倍數</th><th>報告值（MPN/100 mL）</th></tr></thead>
+    <thead><tr><th>樣品編號</th><th>採樣日期／時間</th><th>定量盤</th><th>選取倍數</th><th>稀釋倍數</th><th>項目</th><th>大孔</th><th>小孔</th><th>查表值 × 倍數</th><th>報告值（MPN/100 mL）</th></tr></thead>
     <tbody>
     {% for row in batch.rows %}{% for line in row.lines %}{% for output in line.outputs %}
-      <tr><td>{{ row.sample_id }}</td><td>{{ row.time or '—' }}</td><td>{{ row.tray }} 孔</td>
+      <tr><td>{{ row.sample_id }}</td><td>{{ ((row.sampling_date_override or batch.fields[3]) ~ ' ' ~ row.time) if row.sample_id != '實驗室空白' and row.time else '—' }}</td><td>{{ row.tray }} 孔</td>
         <td>{{ '是' if line.selected else '—' }}</td><td>{{ line.factor }}</td><td>{{ output.analyte }}</td>
         <td>{{ line.counts[loop.index0 * 2] }}</td><td>{{ (line.counts[loop.index0 * 2 + 1] or '—') if row.tray == '97' else '—' }}</td>
         <td>{{ output.adjusted }}</td><td>{{ output.report if line.selected else '—' }}</td></tr>

@@ -128,6 +128,7 @@ button.phyon-record-action:disabled {
   min-width: 0;
 }
 #e215-preview-list input[type=time] {min-width:7rem}
+#e215-preview-list .e215-sample-day {min-width:125px;margin-bottom:4px}
 #e215-preview-list select {min-width:5.5rem}
 #e215-preview-list .eacs-button {font-size:12px; padding:4px 8px; margin-top:4px}
 </style>
@@ -197,7 +198,7 @@ button.phyon-record-action:disabled {
     panel.className = "e215-batch-fields";
     for (const [label, type] of [
       ["檢驗方法", "text"], ["培養基", "text"], ["培養溫度（°C）", "number"],
-      ["採樣日期", "date"], ["培養日期／時間（起）", "datetime-local"],
+      ["預設採樣日期", "date"], ["培養日期／時間（起）", "datetime-local"],
       ["培養日期／時間（迄）", "datetime-local"]
     ]) {
       const wrapper = document.createElement("div");
@@ -289,6 +290,18 @@ button.phyon-record-action:disabled {
       const samplingInput = input("採樣時間", "time");
       makeSamplingTime(samplingInput, number);
       const source = limsSampleMap.get(String(sid));
+      const day = document.createElement('input');
+      day.type='date';day.className='eacs-form-control e215-sample-day';day.setAttribute('aria-label',number+' 採樣日期');
+      row.samplingDateOverride=(source?.sampled_at||'').split('T')[0]||'';
+      const reset=document.createElement('button');reset.type='button';reset.className='eacs-button';reset.textContent='沿用預設';
+      row.refreshSamplingDay=()=>{
+        day.value=row.samplingDateOverride||row.defaultSamplingDate?.value||'';
+        day.title=row.samplingDateOverride?'個別指定日期':'沿用預設採樣日期';
+      };
+      day.addEventListener('change',()=>{row.samplingDateOverride=day.value;row.refreshSamplingDay();});
+      reset.addEventListener('click',()=>{row.samplingDateOverride='';row.refreshSamplingDay();day.dispatchEvent(new Event('input',{bubbles:true}));});
+      samplingInput.parentElement.prepend(day);samplingInput.parentElement.appendChild(reset);
+      row.refreshSamplingDay();
       if (source?.sample_time) {
         samplingInput.value = source.sample_time;
         samplingInput.syncTimeParts();
@@ -511,7 +524,7 @@ button.phyon-record-action:disabled {
       const table = document.createElement("table");
       table.className = "eacs-table";
       const header = table.createTHead().insertRow();
-      const labels = ["樣品編號", "採樣時間", "定量盤", "稀釋倍數明細",
+      const labels = ["樣品編號", "採樣日期／時間", "定量盤", "稀釋倍數明細",
         ...(dual ? ["Coliform 報告值", "E. coli 報告值"] : ["Coliform 報告值"]), "備註說明"];
       for (const label of labels) {
         const th = document.createElement("th");
@@ -521,7 +534,10 @@ button.phyon-record-action:disabled {
       }
       const body = table.createTBody();
       const key = JSON.stringify(samples.map(([sid]) => sid));
-      if (!blankRows.has(key)) blankRows.set(key, makeRow("實驗室空白", true));
+      if (!blankRows.has(key)) {
+        const previousKey=manual&&samples.length>1?JSON.stringify(samples.slice(0,-1).map(([sid])=>sid)):null;
+        blankRows.set(key,(previousKey&&blankRows.get(previousKey))||makeRow("實驗室空白", true));
+      }
       body.appendChild(blankRows.get(key));
       for (const [sid, number] of samples) {
         if (!sampleRows.has(sid)) sampleRows.set(sid, makeRow(number, false, sid));
@@ -530,8 +546,16 @@ button.phyon-record-action:disabled {
       scroll.appendChild(table);
       const headerRow = document.createElement("div");
       headerRow.className = "e215-batch-head";
-      if (!batchFields.has(key)) batchFields.set(key, makeBatchFields(batch));
-      headerRow.append(title, batchFields.get(key));
+      if (!batchFields.has(key)) {
+        // When appending a manual sample to an existing batch, preserve its metadata.
+        const previousKey=manual&&samples.length>1?JSON.stringify(samples.slice(0,-1).map(([sid])=>sid)):null;
+        batchFields.set(key,(previousKey&&batchFields.get(previousKey))||makeBatchFields(batch));
+      }
+      const fields=batchFields.get(key);
+      const defaultDay=fields.querySelectorAll('.e215-batch-value')[3];
+      const refreshDays=()=>{for(const row of [...body.rows].slice(1)){row.defaultSamplingDate=defaultDay;row.refreshSamplingDay();}};
+      defaultDay.oninput=refreshDays;defaultDay.onchange=refreshDays;refreshDays();
+      headerRow.append(title, fields);
       list.append(headerRow, scroll);
     }
   }
@@ -595,6 +619,7 @@ button.phyon-record-action:disabled {
       fields: [...scroll.previousElementSibling.querySelectorAll(".e215-batch-value")].map(el => el.value),
       rows: [...scroll.firstElementChild.tBodies[0].rows].map(row => ({
         time: row.querySelector('input[type="time"]')?.value || "",
+        sampling_date_override: row.samplingDateOverride || "",
          remark: row.querySelector(".e215-note2-remark")?.value || "",
         tray: row.cells[2].firstElementChild.value,
         lines: [...row.cells[3].querySelector("tbody").rows].map(line => ({
@@ -615,7 +640,7 @@ button.phyon-record-action:disabled {
       [...scroll.firstElementChild.tBodies[0].rows].forEach((row, j) => {
         const saved = batch.rows[j];
         const time = row.querySelector('input[type="time"]');
-        if (time) { time.value = saved.time; time.syncTimeParts(); }
+        if (time) { time.value = saved.time; time.syncTimeParts(); row.samplingDateOverride=saved.sampling_date_override || ""; row.refreshSamplingDay(); }
         const tray = row.cells[2].firstElementChild;
                  tray.value = saved.tray;
          const remark = row.querySelector(".e215-note2-remark");
@@ -774,10 +799,11 @@ button.phyon-record-action:disabled {
       const sampling = parseDay(batch.fields[3]);
       const start = parseStamp(batch.fields[4]);
       const end = parseStamp(batch.fields[5]);
-      if (sampling === null) issues.push(prefix + '請填寫有效的採樣日期。');
+      const requireDefault=batch.rows.some(row=>!row.sampling_date_override);
+      if (requireDefault && sampling === null) issues.push(prefix + '請填寫有效的預設採樣日期。');
       if (start === null) issues.push(prefix + '請填寫完整且有效的培養起始日期／時間。');
       if (end === null) issues.push(prefix + '請填寫完整且有效的培養結束日期／時間。');
-      if (sampling !== null && start !== null && sampling > start) {
+      if (requireDefault && sampling !== null && start !== null && sampling > start) {
         issues.push(prefix + '採樣日期不可晚於培養起始日期。');
       }
       if (start !== null && end !== null) {
@@ -788,11 +814,13 @@ button.phyon-record-action:disabled {
         }
       }
       batch.rows.forEach(row => {
+        const day=row.sampling_date_override?parseDay(row.sampling_date_override):sampling;
+        if(day===null)issues.push(prefix + row.name + '：請填寫有效的採樣日期。');
         const clock = parseClock(row.time);
         if (clock === null) {
           issues.push(prefix + row.name + '：請填寫有效的採樣時間。');
-        } else if (sampling !== null && start !== null && Math.floor(start / 86400000) === Math.floor(sampling / 86400000) && start <= sampling + clock) {
-          issues.push(prefix + row.name + '：同日採樣時，培養起始時間必須晚於採樣時間。');
+        } else if (day !== null && start !== null && start <= day + clock) {
+          issues.push(prefix + row.name + '：培養起始時間必須晚於採樣日期時間。');
         }
       });
     });
@@ -823,7 +851,8 @@ button.phyon-record-action:disabled {
         fields: [...head.querySelectorAll('.e215-batch-value')].map(field => field.value),
         rows: [...(table?.tBodies?.[0]?.rows || [])].slice(1).map(row => ({
           name: row.cells[0].querySelector('input')?.value.trim() || row.cells[0].textContent.trim() || '未填樣品編號',
-          time: row.querySelector('input[type="time"]')?.value || ''
+          time: row.querySelector('input[type="time"]')?.value || '',
+           sampling_date_override: row.samplingDateOverride || ''
         }))
       };
     });
@@ -833,7 +862,7 @@ button.phyon-record-action:disabled {
       return;
     }
     const issues = checkE215Times(batches);
-    const lines = issues.length ? issues : ['時間檢查通過：培養時間介於 18～22 小時，同日採樣的培養起始時間晚於採樣時間。'];
+    const lines = issues.length ? issues : ['時間檢查通過：培養時間介於 18～22 小時，培養起始時間晚於每筆採樣日期時間。'];
     const nodes = lines.map(text => {
       const line = document.createElement('div'); line.textContent = text; return line;
     });

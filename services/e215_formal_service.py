@@ -35,7 +35,7 @@ def formal_state(state, exam_no):
     dual = exam_no in ("W-E21502", "D-E21502", "G-E21502")
     batches, samples = [], []
     for index, batch in enumerate(data["batches"]):
-        if not all(v.strip() for v in batch["fields"]):
+        if not all(v.strip() for k,v in enumerate(batch["fields"]) if k != 3):
             raise ValueError("請填完整批次資料。")
         ids = [None] + data["samples"][index*10:index*10+10]
         detail = []

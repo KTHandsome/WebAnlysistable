@@ -37,13 +37,13 @@ def build_membrane_pdf(batches, report, method, method_name, analyst='', preview
     meta_style=ParagraphStyle('mf-meta',parent=style,fontSize=10,leading=14,alignment=0)
     para=lambda value:Paragraph(escape(str(value if value is not None else '-')).replace('\n','<br/>'),style)
     width,height=A4;left=24;usable=width-48
-    sample_dates=any('sampled_at' in r for b in batches for r in b['rows'] if not r.get('blank'))
+    sample_dates=True  # always print actual sampling and receipt times per sample
     widths=[72,54,54,25,23,28,28,24,53,35,45,106] if sample_dates else [72,35,25,23,28,28,24,53,35,45,179]
     widths[-1]+=usable-sum(widths)
     headings=['樣品編號','採樣\n時間','稀釋\n倍數','體積\n(mL)','X\n培養皿','Y\n培養皿','選用\n倍數','報告值\nCFU/100 mL','DUP差異','符合性','備註說明']
     if sample_dates:headings=['樣品編號','採樣日期\n時間','收檢日期\n時間']+headings[2:]
     def meta_grid(batch):
-        per_sample=any('sampled_at' in r for r in batch['rows'] if not r.get('blank'))
+        per_sample=sample_dates
         left_values=['檢驗方法：'+str(method_name),'培養基：'+batch['medium'],
                      '培養溫度：'+batch['temperature']+' ℃','','']
         fields=[('採樣日期：','sampling_date',False),
@@ -86,7 +86,9 @@ def build_membrane_pdf(batches, report, method, method_name, analyst='', preview
                 selected=r.get('factor') is not None and int(line['factor'])==r['factor']
                 if sample_dates:
                     def shown(value):return roc(value,True).replace('.','/').replace(' ','\n') if value else '-'
-                    raw.append([row['number'],shown(row.get('sampled_at')),shown(row.get('received_at')),line['factor'],100 if method=='E230' else 10,line['x'],line['y'],'是' if selected else '-',r['report'],dup['display'],compliance,note])
+                    sampled=row.get('sampled_at', (batch.get('sampling_date','')+'T'+row.get('time','')) if batch.get('sampling_date') and row.get('time') else '')
+                    received=row.get('received_at',batch.get('received_at',''))
+                    raw.append([row['number'],shown(sampled) if not row.get('blank') else '-',shown(received) if not row.get('blank') else '-',line['factor'],100 if method=='E230' else 10,line['x'],line['y'],'是' if selected else '-',r['report'],dup['display'],compliance,note])
                 else:
                     raw.append([row['number'],row.get('time') or '-',line['factor'],100 if method=='E230' else 10,line['x'],line['y'],'是' if selected else '-',r['report'],dup['display'],compliance,note])
             while raw:
