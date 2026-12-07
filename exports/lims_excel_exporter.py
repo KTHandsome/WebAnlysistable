@@ -143,7 +143,8 @@ def build_lims_excel(
     export_data,
     analyst_id="",
     analyst_name="",
-    analysis_method=""
+    analysis_method="",
+    analysis_date=None
 ):
 
     workbook = load_workbook(
@@ -174,25 +175,18 @@ def build_lims_excel(
     ]
 
     # ========================================
-    # 取得分析日期
-    # 優先使用第一筆品管資料
+    # 取得分析日期：明確傳入的分析日期優先。
+    # 未傳入時保留既有方法從第一筆品管資料取值的行為。
+    # E215 無品管明細，不應為日期而建立虛假的品管列。
     # ========================================
 
-    analysis_date = None
+    explicit_analysis_date = analysis_date is not None
+    if not explicit_analysis_date and export_data.qc_rows:
+        analysis_date = export_data.qc_rows[0].analysis_date
 
-    if export_data.qc_rows:
-
-        analysis_date = (
-            export_data
-            .qc_rows[0]
-            .analysis_date
-        )
-
-    analysis_date_value = (
-        _parse_analysis_date(
-            analysis_date
-        )
-    )
+    analysis_date_value = _parse_analysis_date(analysis_date)
+    if explicit_analysis_date and not isinstance(analysis_date_value, datetime):
+        raise ValueError("分析日期未填或格式無效，無法匯出 LIMS。")
 
     # ========================================
     # 表頭共同資料

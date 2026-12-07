@@ -13,13 +13,14 @@ def build_coliform_lims(record, state, template_path):
     target = "E. coli" if exam.endswith("E21502") else "Coliform"
     from services.e215_validation_service import validate_batches
     validate_batches(state["e215_batches"], include_ecoli=target == "E. coli")
+    analysis_date = str(record.analysis_start_date or "").strip()
     data = LimsExportData()
     seen = set()
     sids = state["data"]["samples"]
     lookup = {row["sid"]: row["number"] for row in state["lookup"]["rows"]}
     offset = 0
     for index, batch in enumerate(state["e215_batches"], 1):
-        batch_no = _build_batch_no(str(record.analysis_start_date), exam, index)
+        batch_no = _build_batch_no(analysis_date, exam, index)
         for row in batch["rows"][1:]:  # formal snapshot starts each batch with its lab blank
             if offset >= len(sids):
                 raise ValueError("正式紀錄樣品明細不完整。")
@@ -40,4 +41,4 @@ def build_coliform_lims(record, state, template_path):
         raise ValueError("正式紀錄樣品明細不完整。")
     return build_lims_excel(template_path, data,
         analyst_id=record.analyst_employee_id or "", analyst_name=record.analyst_name or "",
-        analysis_method=record.method_name or "")
+        analysis_method=record.method_name or "", analysis_date=analysis_date)

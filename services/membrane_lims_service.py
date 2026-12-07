@@ -34,12 +34,13 @@ def build_membrane_lims(record, state, template_path):
         raise ValueError('方法與LIMS項目代碼不符。')
     if state.get('membrane_format') != 1 or not state.get('membrane_batches'):
         raise ValueError('查無濾膜法正式快照。')
+    analysis_date = str(record.analysis_start_date or '').strip()
     expected = state['data']['samples']
     data = LimsExportData();seen=set();offset=0;duplicates=[]
     for index,batch in enumerate(state['membrane_batches'],1):
         rows=[r for r in batch['rows'] if not r.get('blank')]
         if not rows:raise ValueError('批次沒有樣品。')
-        batch_no=_build_batch_no(str(record.analysis_start_date),exam,index)
+        batch_no=_build_batch_no(analysis_date,exam,index)
         for row in rows:
             sample=str(row['number']).strip()
             if offset>=len(expected) or sample!=str(expected[offset]['number']).strip() or row.get('sid')!=expected[offset].get('sid'):
@@ -70,13 +71,14 @@ def build_membrane_lims(record, state, template_path):
             remark='DUP代表樣品：'+chosen['number']+'；'+label
             if dup.get('exempt'):remark+='；兩皿均小於20免管制'
         duplicates.append(number)
-        data.qc_rows.append(LimsQcRow(analysis_date=str(record.analysis_start_date),
+        data.qc_rows.append(LimsQcRow(analysis_date=analysis_date,
             analyst=record.analyst_employee_id or '',exam_no=exam,instrument_id='',
             duplicate_result=None,remark=remark,batch_no=batch_no))
     if offset!=len(expected) or not data.analysis_rows:
         raise ValueError('正式紀錄樣品明細不完整。')
     stream=build_lims_excel(template_path,data,analyst_id=record.analyst_employee_id or '',
-        analyst_name=record.analyst_name or '',analysis_method=record.method_name or '')
+        analyst_name=record.analyst_name or '',analysis_method=record.method_name or '',
+        analysis_date=analysis_date)
     # The shared exporter rounds RPD to one decimal. Only this workbook's DUP cells
     # are written at four decimals; other methods/exporters remain unchanged.
     workbook=load_workbook(stream)
