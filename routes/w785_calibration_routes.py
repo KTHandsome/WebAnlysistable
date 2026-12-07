@@ -13,6 +13,20 @@ from services.w785_calibration_service import (W785Error, prepare_calibration,
 
 w785_calibration_bp = Blueprint('w785_calibration_bp', __name__)
 
+from sqlalchemy.exc import DBAPIError
+from services.w785_transaction import W785TransactionError
+
+
+@w785_calibration_bp.errorhandler(W785TransactionError)
+def _w785_transaction_error(exc):
+    return str(exc), 409
+
+
+@w785_calibration_bp.errorhandler(DBAPIError)
+def _w785_database_error(exc):
+    current_app.logger.error('W785 database operation failed: %s', type(exc.orig).__name__)
+    return 'W785 資料庫作業未完成，請重新整理；如仍有問題請洽管理人員。', 409
+
 
 def _w785_local_minute(value):
     """Display UTC audit timestamps in Taiwan time; never modify stored values."""
@@ -792,7 +806,7 @@ def samples_quality_detail(batch_id, print_view=False):
             batch=batch, instrument=context, history=history, quality=view, bfb=bfb,
             report_setting=setting, header_css=header_css, calibration_label=label,
             local_minute=_w785_local_minute)
-    bfb_editable = (bfb is not None and DATABASE_TYPE == 'sqlite' and batch['status'] == 'RAW_CAPTURE_UNVERIFIED'
+    bfb_editable = (bfb is not None and DATABASE_TYPE in ('sqlite', 'firebird') and batch['status'] == 'RAW_CAPTURE_UNVERIFIED'
                     and {r['file_id'] for g in view['groups'] for r in g['rows'] if not r['shared'] and r['raw_role']=='CCV'} == {str(f['file_id']) for f in batch['files'] if f['role']=='CCV'})
     return render_template('methods/w785_quality.html', instrument=context, batch=batch,
         histories=histories, history=history, quality=view, nav_cal_id=batch['calibration_id'],
@@ -988,7 +1002,7 @@ def samples_qaqc_detail(batch_id):
             from services.w785_spike_settings import read_settings, save_setting
             from database import DATABASE_TYPE
             settings=read_settings(str(history['result_id']))
-            editable=(settings is not None and DATABASE_TYPE=='sqlite' and batch['status']=='RAW_CAPTURE_UNVERIFIED' and history['status']=='SAMPLE_CALCULATED_UNAPPROVED')
+            editable=(settings is not None and DATABASE_TYPE in ('sqlite', 'firebird') and batch['status']=='RAW_CAPTURE_UNVERIFIED' and history['status']=='SAMPLE_CALCULATED_UNAPPROVED')
             view=inventory(batch,result,source,os.path.join(current_app.root_path,'data'),settings)
             view['spike_ready']=settings is not None
             view['spike_editable']=editable

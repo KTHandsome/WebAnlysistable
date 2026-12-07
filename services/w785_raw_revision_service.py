@@ -1,4 +1,4 @@
-"""DEV-only source revision, one SQLite write transaction; never reconstruct legacy bytes."""
+"""Source revision, one database write transaction; never reconstruct legacy bytes."""
 import hashlib, json, uuid
 from datetime import datetime
 from sqlalchemy import Table, Column, String, LargeBinary, DateTime, MetaData, select, text, inspect
@@ -17,6 +17,7 @@ raw_table = Table('PHYON_W785_CALIBRATION_RAW_VERSION', MetaData(),
     Column('CREATED_AT', DateTime, nullable=False))
 
 def lock_sqlite(db):
+    # Legacy DEV tool API; runtime writes use w785_transaction.lock_write.
     if db.get_bind().dialect.name != 'sqlite':
         raise W785Error('僅允許 DEV SQLite。')
     db.execute(text('BEGIN IMMEDIATE'))
@@ -33,7 +34,8 @@ def source_digest(source):
 def history(calibration_id):
     db = SessionLocal()
     try:
-        if not inspect(db.connection()).has_table(raw_table.name):
+        from services.w785_transaction import missing_tables
+        if missing_tables(db, raw_table):
             return []
         rows = db.execute(select(raw_table).where(raw_table.c.CALIBRATION_ID == calibration_id).order_by(raw_table.c.CREATED_AT.desc())).mappings().all()
         return [{**{k.lower(): v for k,v in r.items() if k != 'OLD_PAYLOAD'}, 'source': json.loads(bytes(r['OLD_PAYLOAD']).decode('utf-8'))} for r in rows]
@@ -47,9 +49,10 @@ def revise(calibration_id, actor, reason, expected_raw, expected_snapshot, uploa
     db = SessionLocal()
     try:
         with db.begin():
-            lock_sqlite(db)
+            from services.w785_transaction import lock_write, missing_tables
+            lock_write(db, calibration_id=calibration_id)
             for table in (raw_table, calculation_revision_table):
-                if not inspect(db.connection()).has_table(table.name):
+                if missing_tables(db, table):
                     raise W785Error('尚未執行資料庫遷移。')
             cal = db.execute(select(calibration_table).where(calibration_table.c.CALIBRATION_ID==calibration_id)).mappings().one()
             if cal['CREATED_BY'] != actor or cal['DATA_SHA256'] != expected_raw:
@@ -63,7 +66,7 @@ def revise(calibration_id, actor, reason, expected_raw, expected_snapshot, uploa
                     raise W785Error('目前計算狀態或版本不允許修正。')
                 if hashlib.sha256(bytes(row['PAYLOAD'])).hexdigest()!=row['INPUT_SHA256']:
                     raise W785Error('計算快照雜湊驗證失敗。')
-                if not inspect(db.connection()).has_table('PHYON_W785_SAMPLE_CALC_SNAPSHOT'):
+                if missing_tables(db, 'PHYON_W785_SAMPLE_CALC_SNAPSHOT'):
                     raise W785Error('缺少樣品試算表，無法驗證相依性。')
                 if db.execute(text('SELECT COUNT(*) FROM PHYON_W785_SAMPLE_CALC_SNAPSHOT WHERE CALIBRATION_SNAPSHOT_ID=:sid'),{'sid':row['SNAPSHOT_ID']}).scalar():
                     raise W785Error('已有樣品試算引用，禁止修正。')

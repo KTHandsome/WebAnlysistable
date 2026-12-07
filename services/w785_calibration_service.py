@@ -207,12 +207,12 @@ def save_calibration(payload, instrument_model, instrument_id, actor, mode):
     calibration_id = str(uuid.uuid4())
     db = SessionLocal()
     try:
-        if db.get_bind().dialect.name != 'sqlite':
-            raise W785Error('此階段僅支援 SQLite 開發測試。')
+        from services.w785_transaction import database_kind
+        database_kind(db.get_bind())
         with db.begin():
             # An explicit schema migration is mandatory. No silent database writes.
-            from sqlalchemy import inspect
-            if not inspect(db.connection()).has_table(mode_table.name):
+            from services.w785_transaction import missing_tables
+            if missing_tables(db, mode_table):
                 raise W785Error('尚未初始化 W785 SCAN/SIM 唯一性資料表，請先執行遷移。')
             # Reject legacy same-day rows with unknown modes until manually resolved.
             all_existing = db.execute(select(calibration_table).where(and_(
@@ -244,7 +244,7 @@ def save_calibration(payload, instrument_model, instrument_id, actor, mode):
                     raise W785Error('相同原始檔已有未標記 SCAN/SIM 的舊檢量線，請先查核來源。')
                 if previous_mode == mode:
                     raise W785Error('同一模式的這組檢量線已匯入該儀器，編號：' + previous_id)
-            # Database PRIMARY KEY guarantees race-safe uniqueness in SQLite.
+            # Database PRIMARY KEY guarantees race-safe mode uniqueness in both databases.
             try:
                 db.execute(mode_table.insert().values(INSTRUMENT_ID=instrument_id,
                     CALIBRATION_DATE=calibrated_at.date().isoformat(),

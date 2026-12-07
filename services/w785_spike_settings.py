@@ -1,4 +1,4 @@
-"""DEV-only append-only spike preparation record, scoped to exact sample result and MS file."""
+"""Append-only spike preparation record, scoped to exact sample result and MS file."""
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 import uuid
@@ -28,7 +28,8 @@ def normalize(value):
         raise ValueError('添加量須為正數（最多六位小數，0.000001～1000000 µg/L）。')
 
 def ready(db):
-    return inspect(db.connection()).has_table(events.name)
+    from services.w785_transaction import missing_tables
+    return not missing_tables(db, events)
 
 def current(db,result_id):
     output={}
@@ -51,8 +52,8 @@ def save_setting(batch_id,instrument_id,actor,result_id,sha,ms_id,value,revision
     db=SessionLocal()
     try:
         with db.begin():
-            if db.get_bind().dialect.name!='sqlite': raise ValueError('僅允許 DEV SQLite。')
-            db.execute(text('BEGIN IMMEDIATE'))
+            from services.w785_transaction import lock_write
+            lock_write(db, batch_id=batch_id, result_id=result_id, actor=actor)
             if not ready(db): raise ValueError('請先初始化添加量資料表。')
             if not db.execute(select(batch_table.c.BATCH_ID).where(batch_table.c.BATCH_ID==batch_id,batch_table.c.INSTRUMENT_ID==instrument_id,batch_table.c.CREATED_BY==actor,batch_table.c.STATUS=='RAW_CAPTURE_UNVERIFIED')).first():
                 raise ValueError('批次非可編輯草稿或無權限。')

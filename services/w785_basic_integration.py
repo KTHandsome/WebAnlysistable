@@ -5,10 +5,12 @@ from flask import current_app, session
 
 
 def preview_enabled():
-    # Never let the pending W785-PENDING method appear on the Firebird production server.
     from database import DATABASE_TYPE
+    db_type = str(DATABASE_TYPE).strip().lower()
+    if db_type == "firebird":
+        return os.environ.get("PHYON_W785_ENABLE") == "1"
     return (os.environ.get("PHYON_ENABLE_DEV_LOGIN") == "1"
-            and str(DATABASE_TYPE).strip().lower() == "sqlite")
+            and db_type == "sqlite")
 
 
 def method_setting():
@@ -32,7 +34,7 @@ def selected_context():
     """Never accept instrument or model from URL/body for authorization."""
     from flask import abort
     if not preview_enabled():
-        abort(403, description="W785 待核定，僅限 SQLite 開發測試環境。")
+        abort(403, description="W785 入口尚未開放。")
     form = session.get("basic_info_form") or {}
     if str(form.get("method_code") or "").strip().upper() != "W785":
         abort(403, description="請先於分析基本資料選擇 W785。")

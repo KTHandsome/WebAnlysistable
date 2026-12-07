@@ -1,4 +1,4 @@
-"""Stage05H1 W785 calibration snapshot review, isolated to development SQLite.
+"""Stage05H1 W785 calibration snapshot review, with SQLite and Firebird transaction guards.
 
 Snapshots are immutable. Review status is stored in snapshot STATUS and every state
 transition has a separate append-only audit event. No LIMS writes or sample approval.
@@ -208,7 +208,8 @@ def _evaluate(snapshot, calibration):
 def review_readiness(calibration_id, snapshot_id):
     db = SessionLocal()
     try:
-        _check_sqlite(db)
+        from services.w785_transaction import database_kind
+        database_kind(db.get_bind())
         row = _get_row(db, calibration_id, snapshot_id)
         cal = db.execute(select(calibration_table).where(calibration_table.c.CALIBRATION_ID == calibration_id)).mappings().first()
         if not cal:
@@ -226,7 +227,8 @@ def review_readiness(calibration_id, snapshot_id):
 def list_review_events(calibration_id):
     db = SessionLocal()
     try:
-        _check_sqlite(db)
+        from services.w785_transaction import database_kind
+        database_kind(db.get_bind())
         return [{k.lower(): v for k,v in r.items()} for r in db.execute(
             select(review_table).where(review_table.c.CALIBRATION_ID == calibration_id)
             .order_by(review_table.c.CREATED_AT.desc())).mappings().all()]
@@ -241,7 +243,10 @@ def _sample_reference_count(db, snapshot_id):
     references; an unexpected DB/schema error fails closed in the caller transaction.
     """
     name = 'PHYON_W785_SAMPLE_CALC_SNAPSHOT'
-    if not inspect(db.get_bind()).has_table(name):
+    from services.w785_transaction import missing_tables, database_kind
+    if missing_tables(db, name):
+        if database_kind(db.get_bind()) == 'firebird':
+            raise W785ReviewError('缺少樣品試算表，禁止撤銷。')
         return 0
     return int(db.execute(text(
         'SELECT COUNT(*) FROM "PHYON_W785_SAMPLE_CALC_SNAPSHOT" '
@@ -279,11 +284,11 @@ def transition(calibration_id, snapshot_id, action, user_id, user_name, reviewer
     expected, target = target_map[action]
     db = SessionLocal()
     try:
-        _check_sqlite(db)
-        # Single SQLite write transaction; conditional UPDATE protects stale submissions.
+        # Conditional UPDATE plus shared parent lock protects stale submissions.
         with db.begin():
-            from services.w785_raw_revision_service import lock_sqlite, source_matches
-            lock_sqlite(db)
+            from services.w785_raw_revision_service import source_matches
+            from services.w785_transaction import lock_write
+            lock_write(db, calibration_id=calibration_id)
             row = _get_row(db, calibration_id, snapshot_id)
             if expected_sha256 is not None and row['INPUT_SHA256'] != expected_sha256:
                 raise W785ReviewError("計算版本已更新，請重新整理。")

@@ -333,8 +333,10 @@ def _semantic_hash(result):
 
 
 def save_result(batch_id, calibration_snapshot_id, result, actor):
-    if not actor or result.get('approval_enabled') is not False:
-        raise W785ResultError('試算結果狀態不正確。')
+    if (not actor or result.get('approval_enabled') is not False
+            or result.get('batch_id') != batch_id
+            or result.get('calibration_snapshot_id') != calibration_snapshot_id):
+        raise W785ResultError('試算結果狀態或歸屬不正確。')
     payload = json.dumps(result, ensure_ascii=False, sort_keys=True,
                          separators=(',', ':'), allow_nan=False).encode('utf-8')
     digest = _semantic_hash(result)
@@ -342,8 +344,8 @@ def save_result(batch_id, calibration_snapshot_id, result, actor):
     db = SessionLocal()
     try:
         with db.begin():
-            from services.w785_raw_revision_service import lock_sqlite
-            lock_sqlite(db)
+            from services.w785_transaction import lock_write
+            lock_write(db, calibration_id=result.get('calibration_id'), batch_id=batch_id, actor=actor)
             row = db.execute(select(calculation_table).where(calculation_table.c.SNAPSHOT_ID==calibration_snapshot_id,calculation_table.c.CALIBRATION_ID==result.get('calibration_id'))).mappings().first()
             if not row or row['STATUS'] not in ('CALCULATED_UNAPPROVED','APPROVED') or row['STATUS']!=result.get('calibration_snapshot_status') or row['INPUT_SHA256']!=result.get('calibration_snapshot_sha256') or hashlib.sha256(bytes(row['PAYLOAD'])).hexdigest()!=row['INPUT_SHA256']:
                 raise W785ResultError('檢量線版本已變更，請重新試算。')

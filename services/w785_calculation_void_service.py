@@ -33,8 +33,8 @@ def void_calculation_snapshot(calibration_id, snapshot_id, actor, reason):
     db = SessionLocal()
     try:
         with db.begin():
-            from services.w785_raw_revision_service import lock_sqlite
-            lock_sqlite(db)
+            from services.w785_transaction import lock_write
+            lock_write(db, calibration_id=calibration_id)
             entry = db.execute(select(calculation_table).where(and_(
                 calculation_table.c.CALIBRATION_ID == calibration_id,
                 calculation_table.c.SNAPSHOT_ID == snapshot_id))).mappings().first()

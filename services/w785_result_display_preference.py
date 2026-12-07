@@ -42,8 +42,8 @@ def get_preferences(result_ids, actor):
         return {}
     db = SessionLocal()
     try:
-        from sqlalchemy import inspect
-        if not inspect(db.get_bind()).has_table(preferences.name):
+        from services.w785_transaction import missing_tables
+        if missing_tables(db, preferences):
             raise W785DisplayPreferenceError('顯示偏好資料表尚未初始化，請由管理員執行 W785 G9L 遷移。')
         rows = db.execute(select(preferences).where(and_(
             preferences.c.RESULT_ID.in_(result_ids),
@@ -59,6 +59,8 @@ def save_preference(result_id, file_id, actor, enable):
     db = SessionLocal()
     try:
         with db.begin():
+            from services.w785_transaction import lock_write
+            lock_write(db, result_id=result_id, actor=actor)
             old = db.execute(select(preferences.c.ND_DILUTE_MDL).where(and_(
                 preferences.c.RESULT_ID == result_id,
                 preferences.c.FILE_ID == file_id,

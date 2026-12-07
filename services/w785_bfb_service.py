@@ -27,7 +27,8 @@ class BFBError(ValueError):
     pass
 
 def ready(db):
-    return all(inspect(db.connection()).has_table(t.name) for t in (checks,audit))
+    from services.w785_transaction import missing_tables
+    return not missing_tables(db, checks, audit)
 
 def read_checks(batch_id):
     db = SessionLocal()
@@ -45,9 +46,8 @@ def save_checks(batch_id, instrument_id, actor, submitted, reason):
     db = SessionLocal()
     try:
         with db.begin():
-            if db.get_bind().dialect.name != 'sqlite':
-                raise BFBError('本階段僅允許 DEV SQLite 保存。')
-            db.execute(text('BEGIN IMMEDIATE'))
+            from services.w785_transaction import lock_write
+            lock_write(db, batch_id=batch_id, actor=actor)
             if not ready(db):
                 raise BFBError('請先初始化 BFB 資料表。')
             batch = db.execute(select(batch_table.c.BATCH_ID).where(batch_table.c.BATCH_ID==batch_id,batch_table.c.INSTRUMENT_ID==instrument_id,batch_table.c.CREATED_BY==actor,batch_table.c.STATUS=='RAW_CAPTURE_UNVERIFIED')).first()

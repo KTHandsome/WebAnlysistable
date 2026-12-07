@@ -162,6 +162,8 @@ def save_batch(previews, factors, instrument, calibration, actor, label):
     db = SessionLocal()
     try:
         with db.begin():
+            from services.w785_transaction import lock_write
+            lock_write(db, calibration_id=calibration['calibration_id'])
             db.execute(batch_table.insert().values(
                 BATCH_ID=batch_id, METHOD_CODE='W785',
                 INSTRUMENT_ID=instrument['instrument_id'],

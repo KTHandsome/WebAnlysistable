@@ -343,16 +343,18 @@ def save_snapshot(calibration_id, calculated, actor):
     digest = hashlib.sha256(payload).hexdigest()
     db = SessionLocal()
     try:
-        if db.get_bind().dialect.name != 'sqlite':
-            raise W785CalculationError('W785 單筆修正目前只允許開發 SQLite。')
         with db.begin():
-            from services.w785_raw_revision_service import lock_sqlite, source_matches
+            from services.w785_raw_revision_service import source_matches
             from services.w785_calibration_service import calibration_table
-            lock_sqlite(db)
+            from services.w785_transaction import lock_write, database_kind, require_tables, missing_tables
+            lock_write(db, calibration_id=calibration_id)
             cal = db.execute(select(calibration_table).where(calibration_table.c.CALIBRATION_ID == calibration_id)).mappings().first()
             if not cal or not source_matches(calculated, json.loads(bytes(cal['PAYLOAD']).decode('utf-8'))):
                 raise W785CalculationError('原始資料已變更，請重新計算。')
-            calculation_revision_table.create(bind=db.connection(), checkfirst=True)
+            if database_kind(db.get_bind()) == 'sqlite':
+                calculation_revision_table.create(bind=db.connection(), checkfirst=True)
+            else:
+                require_tables(db, calculation_revision_table, 'PHYON_W785_SAMPLE_CALC_SNAPSHOT')
             rows = db.execute(select(calculation_table).where(
                 calculation_table.c.CALIBRATION_ID == calibration_id)).mappings().all()
             if len(rows) > 1:
@@ -370,8 +372,7 @@ def save_snapshot(calibration_id, calculated, actor):
                 if old_bytes == payload and old_status == 'CALCULATED_UNAPPROVED':
                     return str(row['SNAPSHOT_ID']), False
                 # Do not mutate a scientific payload referenced by any sample result.
-                from sqlalchemy import inspect
-                if inspect(db.get_bind()).has_table('PHYON_W785_SAMPLE_CALC_SNAPSHOT'):
+                if not missing_tables(db, 'PHYON_W785_SAMPLE_CALC_SNAPSHOT'):
                     references = db.execute(text(
                         'SELECT COUNT(*) FROM "PHYON_W785_SAMPLE_CALC_SNAPSHOT" '
                         'WHERE "CALIBRATION_SNAPSHOT_ID" = :sid'),

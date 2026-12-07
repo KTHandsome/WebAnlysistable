@@ -36,8 +36,12 @@ class W785SelectionError(ValueError):
 def ensure_schema():
     db = SessionLocal()
     try:
-        selection_table.create(db.get_bind(), checkfirst=True)
-        audit_table.create(db.get_bind(), checkfirst=True)
+        from services.w785_transaction import database_kind, require_tables
+        if database_kind(db.get_bind()) == 'firebird':
+            require_tables(db, selection_table, audit_table)
+        else:
+            selection_table.create(db.get_bind(), checkfirst=True)
+            audit_table.create(db.get_bind(), checkfirst=True)
     finally:
         db.close()
 
@@ -106,6 +110,8 @@ def update_selection(result_id, file_id, actor, rows, selected_keys, reason):
     count=0
     try:
         with db.begin():
+            from services.w785_transaction import lock_write
+            lock_write(db, result_id=result_id, actor=actor)
             for key, examno, initial in rows:
                 desired = key in selected_keys
                 old=db.execute(select(selection_table.c.IS_SELECTED).where(and_(

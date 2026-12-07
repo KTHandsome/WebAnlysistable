@@ -47,6 +47,8 @@ def soft_delete_batch(batch_id, instrument_id, actor, confirmed_id):
     db = SessionLocal()
     try:
         with db.begin():
+            from services.w785_transaction import lock_write
+            lock_write(db, batch_id=batch_id, actor=actor)
             row = db.execute(select(batch_table).where(
                 batch_table.c.BATCH_ID == batch_id,
                 batch_table.c.INSTRUMENT_ID == instrument_id,
