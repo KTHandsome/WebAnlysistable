@@ -1,5 +1,6 @@
 <!-- stage36b1-timefix -->
 <style>
+#e215-picker-open[hidden],#e215-lookup-form[hidden] {display:none !important;}
 .e215-actions {display:flex; justify-content:flex-end; gap:10px; flex-wrap:wrap; padding:12px 16px;}
 .e215-actions .e215-action {background:var(--bg); color:var(--ink); border:1px solid var(--edge); opacity:1; border-radius:6px; padding:10px 24px; min-height:44px; font-size:16px; white-space:nowrap; }
 .e215-actions .e215-action:disabled {cursor:not-allowed;}
@@ -49,20 +50,19 @@ button.phyon-record-action:disabled {
 <section class="eacs-card">
   <h2 class="eacs-card-title">查詢樣品</h2>
   {% if lookup.test_employee %}<p role="status"><strong>開發測試｜查詢人員：{{ lookup.test_employee }}</strong></p>{% endif %}
-  {% if not e215_draft %}<form method="get" action="{{ url_for('e215_manual_entry') }}">
+  <form id="e215-lookup-form" method="get" action="{{ url_for('e215_manual_entry') }}" {% if lookup.manual %}hidden{% endif %}>
     <input type="hidden" name="lookup" value="1">
     <label>收樣起日 <input style="font: inherit; font-size: 16px; padding: 6px 8px; min-width: 9em;" type="date" name="received_from" value="{{ lookup.start }}" max="{{ lookup.end }}" required></label>
     <span>至分析日 {{ lookup.end }}</span>
     <button type="submit" class="eacs-button eacs-button-primary">查詢樣品</button>
-  </form>{% else %}<p>已恢復暫存樣品；如需重新查詢 LIMS，請另開新工作。</p>{% endif %}
+  </form>
+  <p id="e215-lookup-status" role="status">{% if e215_draft and not lookup.manual %}已恢復暫存樣品；可重新查詢 LIMS 並追加至指定批次。{% endif %}</p>
   <button type="button" id="e215-manual-entry" class="eacs-button eacs-button-primary">手動輸入（無 LIMS）</button>
   {% if lookup.error %}<p role="alert">{{ lookup.error }}</p>
   {% elif lookup.rows == [] %}<p role="status">沒有符合條件的樣品。</p>{% endif %}
-  {% if lookup.rows and not lookup.manual and not lookup.error and not e215_draft %}
-    <p><button type="button" id="e215-picker-open" class="eacs-button">選擇樣品（{{ lookup.rows|length }} 筆）</button></p>
-  {% endif %}
+    <p><button type="button" id="e215-picker-open" class="eacs-button" {% if not lookup.rows or lookup.manual or lookup.error or e215_draft %}hidden{% endif %}>選擇樣品（{{ (lookup.rows or [])|length }} 筆）</button></p>
     <dialog id="e215-picker" aria-labelledby="e215-picker-title" style="width:min(900px,92vw);max-height:85vh;padding:20px;border:1px solid #ccd5df;border-radius:10px">
-      <h2 id="e215-picker-title">選擇樣品</h2>
+      <h2 id="e215-picker-title">選擇樣品</h2><p><label>加入批次 <select id="e215-picker-batch" class="eacs-form-control"></select></label></p>
       <div style="max-height:55vh;overflow:auto">
     <table class="eacs-table">
       <thead><tr><th>選取</th><th>樣品編號</th><th>分析人員</th><th>收樣日期</th><th>收樣時間</th><th>樣品資訊</th></tr></thead>
@@ -144,7 +144,9 @@ button.phyon-record-action:disabled {
   const get = id => document.getElementById(id);
   let manual = {{ (lookup.manual | default(false)) | tojson }};
   const dialog = get("e215-picker");
-  const boxes = [...dialog.querySelectorAll("input[data-sid]")];
+  let boxes = [...dialog.querySelectorAll("input[data-sid]")];
+  let lookupStart = {{ lookup.start | tojson }};
+  let candidateRows = {{ (lookup.rows or []) | tojson }};
   let confirmed = new Map();
   const list = get("e215-preview-list");
   const dual = list.dataset.dual === "1";
@@ -512,9 +514,8 @@ button.phyon-record-action:disabled {
       remark.className = 'eacs-form-control e215-note2-remark';
       remark.rows = 3; remark.maxLength = 300;
       remark.setAttribute('aria-label', number + ' 備註說明');
-      const lookup = {{ (lookup.rows or []) | tojson }};
-      const source = lookup.find(item => String(item.sid) === String(sid));
-      remark.value = source?.lims_note2 || '';
+      const source = limsSampleMap.get(String(sid));
+      remark.value = String(source?.lims_note2 || '').slice(0,300);
       remarkCell.appendChild(remark);
     } else remarkCell.textContent = '—';
     row.addDilution = addDilution;
@@ -576,14 +577,24 @@ button.phyon-record-action:disabled {
     }
   }
   const update = () => {
-    get("e215-picker-confirm").disabled = !boxes.some(box => box.checked);
+    get("e215-picker-confirm").disabled = !boxes.some(box => box.checked && !box.disabled);
   };
+  function renderPicker(){
+    const ids=new Set(confirmed.keys()), names=new Set([...confirmed.values()].map(n=>String(n).trim().toUpperCase()));
+    const rows=candidateRows.filter(r=>!ids.has(String(r.sid))&&!names.has(String(r.number).trim().toUpperCase()));
+    const body=dialog.querySelector('tbody');body.replaceChildren();
+    for(const r of rows){const tr=body.insertRow(), box=document.createElement('input');box.type='checkbox';box.dataset.sid=String(r.sid);box.setAttribute('aria-label','選取 '+r.number);tr.insertCell().append(box);
+      for(const value of [r.number,r.employee,r.received,'—',r.lims_note2||'—'])tr.insertCell().textContent=value??'';}
+    boxes=[...dialog.querySelectorAll('input[data-sid]')];
+    const picker=get('e215-picker-open');if(picker){picker.hidden=!rows.length;picker.textContent='選擇樣品（'+rows.length+' 筆）';}
+    const target=get('e215-picker-batch');target.replaceChildren(new Option('最後批次／自動分批',''));
+    memberships.forEach((b,i)=>{if(b.sample_ids.length<10)target.add(new Option('批次 '+(i+1)+'（'+b.sample_ids.length+'/10）',b.batch_id));});
+  }
   let pickedOrder = [];
   const open = () => {
-    pickedOrder = [...confirmed.keys()];
-    boxes.forEach(box => { box.checked = confirmed.has(box.dataset.sid); box.disabled=box.checked; });
-    update();
-    dialog.showModal();
+    pickedOrder = [];
+    renderPicker();update();
+    if(boxes.length)dialog.showModal();
   };
   get("e215-picker-open")?.addEventListener("click", open);
   dialog.addEventListener("change", event => {
@@ -608,12 +619,21 @@ button.phyon-record-action:disabled {
     if(saving)return;
     const additions=picked.filter(box=>!confirmed.has(box.dataset.sid));
     if(confirmed.size+additions.length>500){message('最多500筆樣品。');return;}
-    for(const box of additions){if(!appendSid(box.dataset.sid))break;confirmed.set(box.dataset.sid,box.closest('tr').cells[1].textContent.trim());}
+    const target=memberships.find(b=>b.batch_id===get('e215-picker-batch').value);
+    if(target&&target.sample_ids.length+additions.length>10){message('指定批次容量不足，請減少選取數量或選擇自動分批。');return;}
+    const names=new Set([...confirmed.values()].map(n=>String(n).trim().toUpperCase()));
+    for(const box of additions){const name=box.closest('tr').cells[1].textContent.trim().toUpperCase();if(!name||names.has(name)){message('樣品編號重複，請重新選擇。');return;}names.add(name);}
+    for(const box of additions){if(!appendSid(box.dataset.sid,target))break;confirmed.set(box.dataset.sid,box.closest('tr').cells[1].textContent.trim());}
     reorderConfirmed();renderBatches();
     const preview = get("e215-sample-preview");
     preview.hidden = false;
     dialog.close();
     preview.scrollIntoView({block: "nearest"});
+    renderPicker();
+    save.disabled = false;
+    submit.disabled = false;
+    dirty();
+    refreshPdfButton();
   });
   const draft = {{ e215_draft | default(none) | tojson }};
   let workId = draft?.work_id || null;
@@ -679,25 +699,16 @@ button.phyon-record-action:disabled {
     save.disabled = false;
     submit.disabled = false;
     message("分析資料已暫存", true);
-  } else if (get("e215-picker-open")) {
+  } else if (!manual && !get("e215-picker-open").hidden) {
     open();
   }
-  get("e215-picker-confirm").addEventListener("click", () => {
-    if (confirmed.size) {
-      save.disabled = false;
-    submit.disabled = false;
-      message("分析資料已載入，尚未儲存");
-    }
-  });
   let changeVersion = 0;
   const dirty = () => { changeVersion++; message("分析資料有尚未暫存的修改"); };
   list.addEventListener("input", dirty);
   list.addEventListener("change", dirty);
   list.addEventListener("click", e => { if (e.target.tagName === "BUTTON") dirty(); });
-  get("e215-picker-confirm").addEventListener("click", () => { changeVersion++; });
   let saving = false;
   refreshPdfButton();
-  get("e215-picker-confirm").addEventListener("click", refreshPdfButton);
   async function persist(action) {
     if (saving || !confirmed.size) return;
     if (action === "submit" && !confirm("確定儲存正式分析紀錄並送審？")) return;
@@ -710,7 +721,7 @@ button.phyon-record-action:disabled {
     try {
       const response = await fetch({{ url_for("e215_manual_entry") | tojson }}, {
         method: "POST", headers: {"Content-Type": "application/json", "X-E215-CSRF": {{ e215_csrf | tojson }}},
-        body: JSON.stringify({action, work_id: workId, revision, manual_samples: manual ? [...confirmed].map(([sid, number]) => ({sid, number: number.trim()})) : null, start: {{ lookup.start | tojson }}, data: snapshot()})
+        body: JSON.stringify({action, work_id: workId, revision, manual_samples: manual ? [...confirmed].map(([sid, number]) => ({sid, number: number.trim()})) : null, start: lookupStart, data: snapshot()})
       });
       if (action === "preview_pdf" && response.ok &&
           (response.headers.get("Content-Type") || "").includes("application/pdf")) {
@@ -762,6 +773,7 @@ button.phyon-record-action:disabled {
     if (!manual) return;
     manualButton.textContent = "新增手動樣品";
     get("e215-picker-open")?.remove();
+    get("e215-lookup-form").hidden=true;
   }
   setManualControls();
   function addManual(batch=null) {
@@ -786,6 +798,19 @@ button.phyon-record-action:disabled {
     sampleRows.get(sid)?.querySelector(".e215-sample-id input")?.focus();
   }
   manualButton.addEventListener('click',()=>addManual());
+  const lookupForm=get('e215-lookup-form');
+  lookupForm.addEventListener('submit',async e=>{
+    e.preventDefault();if(saving||manual)return;
+    const btn=lookupForm.querySelector('button'), note=get('e215-lookup-status');btn.disabled=true;note.textContent='查詢中…';
+    const start=lookupForm.elements.received_from.value;
+    try{const response=await fetch({{ url_for('e215_manual_entry')|tojson }},{method:'POST',headers:{'Content-Type':'application/json','X-E215-CSRF':{{ e215_csrf|tojson }}},body:JSON.stringify({action:'lookup_lims',work_id:workId,revision,start})});
+      const result=await response.json();if(!response.ok)throw new Error(result.error||'查詢失敗');
+      if(manual)return;
+      candidateRows=result.rows;for(const row of candidateRows){if(!confirmed.has(String(row.sid)))limsSampleMap.set(String(row.sid),row);}
+      lookupStart=lookupStart&&lookupStart<result.start?lookupStart:result.start;
+      renderPicker();note.textContent='查詢完成：'+boxes.length+' 筆可追加樣品；原有分析資料不變。';if(boxes.length&&!saving)open();
+    }catch(error){note.textContent=error.message;}finally{btn.disabled=false;}
+  });
 })();
 </script>
 

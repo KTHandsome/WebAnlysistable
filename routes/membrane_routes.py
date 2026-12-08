@@ -120,6 +120,21 @@ def entry():
         if str(item.get('METHOD_CODE','')).upper() != method:
             raise ValueError('方法與暫存不符。')
         if request.method == 'POST':
+            from services.bio_lims_append_service import query_page
+            lookup_user = user
+            if saved:
+                if type(payload.get('revision')) is not int or payload['revision'] != saved['revision']:
+                    raise DraftConflictError('Stale revision')
+                if saved.get('formal_analysis_id'):
+                    from models import AnalysisRecord
+                    bound = db.query(AnalysisRecord).filter_by(analysis_id=saved['formal_analysis_id']).first()
+                    if not bound or bound.status != 'REJECTED' or str(bound.analyst_user_id or '').strip()!=owner or bound.method_code!=method:
+                        raise ValueError('關聯正式紀錄目前不可修正。')
+                    if actor != owner:
+                        lookup_user = dict(user, user_id=owner, employee_id=bound.analyst_employee_id)
+            if payload.get('action') == 'lookup_lims':
+                page=query_page(load_page,item,form,lookup_user,payload.get('received_from',''),current_app.logger)
+                return jsonify(rows=page['rows'],start=page['start'],end=page['end'])
             data = payload.get('data')
             validate_data(data,method)
             data=normalize_data(data)
@@ -130,14 +145,17 @@ def entry():
             else:
                 trusted = {}
             if any(not str(row['sid']).startswith('MANUAL-') and str(row['sid']) not in trusted for row in data['samples']):
-                from services.membrane_samples_service import load_page as lookup_note_page
                 lookup_start = form.get('analysis_start_date', '')
-                verified_page = lookup_note_page(item, form, user,
-                    {'lookup':'1', 'received_from':str(payload.get('received_from') or lookup_start)}, current_app.logger)
-                if verified_page.get('error'):
-                    raise ValueError('無法驗證 LIMS 樣品資訊：'+verified_page['error'])
-                for r in (verified_page.get('rows') or []):
-                    trusted.setdefault(str(r['sid']),str(r.get('lims_note2') or ''))
+                verified_page = query_page(load_page,item,form,lookup_user,
+                    str(payload.get('received_from') or lookup_start),current_app.logger)
+                new_rows={str(r['sid']):r for r in verified_page['rows']}
+                for sample in data['samples']:
+                    sid=str(sample['sid'])
+                    if not sid.startswith('MANUAL-') and sid not in trusted:
+                        source=new_rows.get(sid)
+                        if not source or str(sample['number']).strip()!=source['number']:
+                            raise ValueError('新樣品未在最新 LIMS 查詢清單內或編號不符：'+sid)
+                        trusted[sid]=str(source.get('lims_note2') or '')
             for sample in data['samples']:
                 sid = str(sample['sid'])
                 if not sid.startswith('MANUAL-') and sid not in trusted:

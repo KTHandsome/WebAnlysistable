@@ -1,6 +1,6 @@
 """Export selected Coliform or E. coli results from the E215 formal snapshot."""
 import re
-from exports.lims_export_model import LimsAnalysisRow, LimsExportData
+from exports.lims_export_model import LimsAnalysisRow, LimsQcRow, LimsExportData
 from exports.lims_excel_exporter import build_lims_excel
 from exports.w434_lims_mapper import _build_batch_no
 
@@ -30,6 +30,25 @@ def build_coliform_lims(record, state, template_path):
         if "batch_id" in source_batch and (batch.get("batch_id") != source_batch["batch_id"] or batch.get("sample_ids") != groups[index-1]):
             raise ValueError("正式紀錄批次歸屬不符。")
         batch_no = _build_batch_no(analysis_date, exam, index)
+        # validate_batches has already validated the selected target's blank.
+        # The numeric zero is an import convention, not a change to the report.
+        blank = batch["rows"][0]
+        lines = blank.get("lines") or []
+        if len(lines)!=1 or str(lines[0].get("factor"))!="1" or lines[0].get("selected") is not True:
+            raise ValueError("批次{}：實驗室空白倍數無效。".format(index))
+        outputs = [out for out in lines[0].get("outputs", []) if out.get("analyte")==target]
+        if len(outputs)!=1 or str(outputs[0].get("report", "")).strip()!="<1":
+            raise ValueError("批次{}：實驗室空白未通過驗證，不能匯出 LIMS。".format(index))
+        offset_count = 2 if target == "E. coli" else 0
+        tray = blank.get("tray")
+        counts = lines[0].get("counts") or []
+        relevant = counts[offset_count:offset_count+(2 if tray=="97" else 1)]
+        if (tray not in {"51", "97"} or len(relevant)!=(2 if tray=="97" else 1)
+                or any(not re.fullmatch(r"0+", str(value)) for value in relevant)):
+            raise ValueError("批次{}：實驗室空白陽性孔數非0或資料不完整，不能匯出 LIMS。".format(index))
+        data.qc_rows.append(LimsQcRow(analysis_date=analysis_date,
+            analyst=record.analyst_employee_id or "", exam_no=exam, instrument_id="",
+            blank_result=0, batch_no=batch_no, remark="實驗室空白：<1 MPN/100 mL"))
         for row in batch["rows"][1:]:  # formal snapshot starts each batch with its lab blank
             if offset >= len(sids):
                 raise ValueError("正式紀錄樣品明細不完整。")

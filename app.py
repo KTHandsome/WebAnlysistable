@@ -798,6 +798,29 @@ def e215_manual_entry():
             return (jsonify(error=message), 400) if request.method == "POST" else (render_e215_basic_info(form, message), 400)
 
         if request.method == "POST":
+            from services.bio_lims_append_service import query_page, append_lookup
+            action = payload.get("action")
+            lookup_user = user
+            if saved:
+                if type(payload.get("revision")) is not int or payload["revision"] != saved["revision"]:
+                    raise DraftConflictError("Stale E215 draft")
+                if saved.get("formal_analysis_id"):
+                    from models import AnalysisRecord
+                    bound = db.query(AnalysisRecord).filter_by(analysis_id=saved["formal_analysis_id"]).first()
+                    if not bound or bound.status != "REJECTED" or str(bound.analyst_user_id or "").strip() != owner or bound.method_code != "E215":
+                        return jsonify(error="此正式紀錄已不可修正。"), 409
+                    if actor != owner:
+                        lookup_user = dict(user, user_id=owner, employee_id=bound.analyst_employee_id)
+            if action == "lookup_lims":
+                if saved and saved["state"]["lookup"].get("manual"):
+                    return jsonify(error="手動樣品紀錄不能切換為 LIMS 樣品。"), 409
+                try:
+                    page = query_page(load_page, item, form, lookup_user, payload.get("start", ""), app.logger)
+                except ValueError as exc:
+                    return jsonify(error=str(exc)), 400
+                return jsonify(rows=page["rows"], start=page["start"], end=page["end"])
+            if action not in {"draft", "submit", "preview_pdf", "export_lims"}:
+                return jsonify(error="不支援此作業。"), 400
             data = payload.get("data")
             if not isinstance(data, dict) or set(data) != {"samples", "batches"}:
                 raise ValueError("Invalid draft data")
@@ -850,7 +873,7 @@ def e215_manual_entry():
             else:
                 revision = 0
                 if payload.get("manual_samples") is None:
-                    page = load_page(item, form, user, {"lookup": "1", "received_from": payload.get("start", "")}, app.logger)
+                    page = dict(rows=[], manual=False)
                 else:
                     page = dict(manual=True, start=form["analysis_start_date"], end=form["analysis_start_date"],
                                 rows=[], error=None)
@@ -873,6 +896,12 @@ def e215_manual_entry():
                 page = dict(page, rows=manual_rows)
             elif entries is not None:
                 return jsonify(error="此暫存使用 LIMS 樣品，不能切換為手動輸入。"), 409
+            else:
+                try:
+                    page = append_lookup(page, saved["state"]["data"]["samples"] if saved else [],
+                        sids, load_page, item, form, lookup_user, payload.get("start", ""), app.logger)
+                except ValueError as exc:
+                    return jsonify(error=str(exc)), 400
             rows = page.get("rows") or []
             if not set(sids).issubset({str(row["sid"]) for row in rows}):
                 return jsonify(error="樣品清單已變更，請重新查詢。"), 409

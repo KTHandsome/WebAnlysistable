@@ -42,6 +42,17 @@ def build_membrane_lims(record, state, template_path):
         raise ValueError('正式紀錄批次數不符。')
     data = LimsExportData();seen=set();offset=0;duplicates=[]
     for index,batch in enumerate(state['membrane_batches'],1):
+        from services.membrane_calculation_service import count
+        blanks=[r for r in batch['rows'] if r.get('blank')]
+        expected_blank='<10' if method=='E202' else '<1'
+        if len(blanks)!=1 or batch['rows'][0] is not blanks[0]:
+            raise ValueError('批次{}：缺少唯一實驗室空白。'.format(index))
+        blank=blanks[0]
+        lines=blank.get('lines') or []
+        if (blank.get('number')!='實驗室空白' or len(lines)!=1 or str(lines[0].get('factor'))!='1'
+                or any(count(lines[0].get(key))!=0 for key in ('x','y'))
+                or str(blank.get('result',{}).get('report','')).strip()!=expected_blank):
+            raise ValueError('批次{}：實驗室空白未通過驗證，不能匯出 LIMS。'.format(index))
         rows=[r for r in batch['rows'] if not r.get('blank')]
         if [r.get('sid') for r in rows] != [r['sid'] for r in groups[index-1]]:
             raise ValueError('正式紀錄批次歸屬不符。')
@@ -82,7 +93,7 @@ def build_membrane_lims(record, state, template_path):
         duplicates.append(number)
         data.qc_rows.append(LimsQcRow(analysis_date=analysis_date,
             analyst=record.analyst_employee_id or '',exam_no=exam,instrument_id='',
-            duplicate_result=None,remark=remark,batch_no=batch_no))
+            duplicate_result=None,blank_result=0,remark=remark,batch_no=batch_no))
     if offset!=len(expected) or not data.analysis_rows:
         raise ValueError('正式紀錄樣品明細不完整。')
     stream=build_lims_excel(template_path,data,analyst_id=record.analyst_employee_id or '',
