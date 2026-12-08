@@ -40,6 +40,24 @@
       input.readOnly = !(input.classList.contains('dilution-factor-input') && ['SAMPLE','SAMPLE_BLANK','DUP','MS','MSD'].includes(role));
     });
   });
+  // Exact decimal rational arithmetic for the four-place live preview.
+  function decimalParts(text) {
+    const m=String(text).trim().match(/^([+-]?)(\d*)(?:\.(\d*))?(?:e([+-]?\d+))?$/i);
+    if (!m || !(m[2] || m[3])) throw new Error('Invalid decimal');
+    const exp=Number(m[4]||0)-(m[3]||'').length;
+    if (!Number.isSafeInteger(exp)||Math.abs(exp)>400) throw new Error('Invalid exponent');
+    let n=BigInt((m[2]||'0')+(m[3]||'')); if(m[1]==='-')n=-n;
+    return exp>=0?[n*10n**BigInt(exp),1n]:[n,10n**BigInt(-exp)];
+  }
+  function liveConcentration(mass, volume, dilution) {
+    const [a,b]=decimalParts(mass), [c,d]=decimalParts(volume), [e,f]=decimalParts(dilution);
+    let n=a*d*e*10000000n, den=b*c*f;
+    if(den<=0n) throw new Error('Invalid volume');
+    const negative=n<0n;if(negative)n=-n;
+    let q=n/den;if((n%den)*2n>=den)q++;
+    const digits=q.toString().padStart(5,'0');
+    return (negative&&q!==0n?'-':'')+digits.slice(0,-4)+'.'+digits.slice(-4);
+  }
   function recalculateRow(row) {
     const input = row.querySelector('.dilution-factor-input');
     const cell = row.querySelector('.calculated-concentration-cell');
@@ -55,9 +73,11 @@
     const base = Number(baseText);
     const valid = input.value.trim() !== '' && Number.isFinite(dilution) && dilution > 0 &&
                   baseText !== undefined && baseText !== '' && Number.isFinite(base);
-    const value = valid ? base * dilution : NaN;
+    let exact = null;
+    if (valid) { try { exact=liveConcentration(row.dataset.w430NetMass,row.dataset.w430Volume,String(dilution)); } catch (_) {} }
+    const value = exact===null ? NaN : Number(exact);
     const decimals = Math.max(0, Math.min(8, Number(row.dataset.w430Decimals) || 0));
-    cell.textContent = Number.isFinite(value) ? value.toFixed(decimals) : '—';
+    cell.textContent = Number.isFinite(value) ? exact : '—';
     if (role === 'SAMPLE') {
       const mdlText = document.getElementById('analysis-mdl').value;
       const mdl = Number(mdlText), qdl = Number(row.dataset.w430BaseQdl) * dilution;

@@ -3,6 +3,7 @@
 No database or session writes. Original instrument values are retained.
 """
 import math
+from decimal import Decimal, ROUND_HALF_UP, localcontext
 from collections import defaultdict
 from copy import deepcopy
 
@@ -28,6 +29,28 @@ def _optional(value):
         return None
 
 
+def _d(value):
+    return Decimal(str(value))
+
+
+def _round(value, places=4):
+    with localcontext() as ctx:
+        ctx.prec = 50
+        return float(_d(value).quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP))
+
+
+def _mass(signal, slope, intercept=0):
+    with localcontext() as ctx:
+        ctx.prec = 50
+        return _round((_d(signal) - _d(intercept)) / _d(slope))
+
+
+def _concentration(mass, volume, dilution):
+    with localcontext() as ctx:
+        ctx.prec = 50
+        return _round(_d(mass) / _d(volume) * 1000 * _d(dilution))
+
+
 def build_w430_analysis(preview, form_data, method_data, control_data):
     method = deepcopy(method_data)
     # Display defaults are local to W430 and never written to shared settings.
@@ -35,14 +58,14 @@ def build_w430_analysis(preview, form_data, method_data, control_data):
         "UI_CALIBRATION_X_DECIMALS": "4", "UI_SIGNAL_DECIMALS": "4",
         "UI_CONCENTRATION_DECIMALS": "4", "UI_CALIBRATION_BACKCALC_DECIMALS": "4",
     }.items():
-        if not str(method.get(key) or "").strip():
-            method[key] = value
+        method[key] = value
     method["METHOD_CODE"] = "W430"
     state = {
         "method_data": method, "control_data": deepcopy(control_data),
         "calibration_result": None, "calibration_rows": [], "sample_qaqc_rows": [],
         "qaqc_3a_results": [], "prm_results": [], "qdl_value": None,
         "analysis_warnings": [], "analysis_error": None,
+        "w430_precision_version": "R2",
     }
     raw = deepcopy(preview["rows"])
     for row in raw:
@@ -80,11 +103,16 @@ def build_w430_analysis(preview, form_data, method_data, control_data):
                 raise ValueError(row["sample_id"] + " 的儀器 Conc 與方法設定含量不一致。")
             state["calibration_rows"].append({
                 "sequence_no": row["row_id"], "sample_id": row["sample_id"],
-                "role": "STANDARD", "calibration_x": mass, "signal": row["absorbance"],
+                "role": "STANDARD", "calibration_x": _round(mass), "signal": _round(row["absorbance"]),
             })
         calibration = calculate_calibration(state["calibration_rows"])
-        slope = _finite(calibration["slope"], "檢量線斜率", positive=True)
-        intercept = _finite(calibration["intercept"], "截距")
+        slope = _finite(_round(calibration["slope"], 6), "檢量線斜率", positive=True)
+        intercept = _round(_finite(calibration["intercept"], "截距"), 6)
+        calibration.update(slope=slope, intercept=intercept)
+        for point in calibration["points"]:
+            back = _mass(point["corrected_y"], slope, intercept)
+            point["back_calculated_x"] = back
+            point["back_calculation_error_percent"] = float((_d(back) - _d(point["x"])) / _d(point["x"]) * 100) if point["x"] else None
         _finite(calibration["r"], "相關係數")
         # W430 boundary is inclusive; retain the existing calculator's defaults for other methods.
         calibration["passed"] = calibration["r"] >= 0.995
@@ -121,11 +149,12 @@ def build_w430_analysis(preview, form_data, method_data, control_data):
             continue
         role = raw_row["role"]
         dilution = _finite(raw_row["dilution"], "稀釋倍數", positive=True)
-        mass = (raw_row["absorbance"] - intercept) / slope
+        signal = _round(raw_row["absorbance"])
+        mass = _mass(signal, slope, intercept)
         row = {
             "edit_group": raw_row["measured_at"][:10] + "|" + str(raw_row["batch"]),
             "sequence_no": raw_row["row_id"], "sample_id": raw_row["sample_id"], "role": role,
-            "signal": raw_row["absorbance"], "sample_volume": volume,
+            "signal": signal, "sample_volume": volume,
             "final_volume": volume, "dilution_factor": dilution,
             "measured_concentration": mass, "calculated_concentration": None,
             "sample_concentration": None, "qaqc_concentration": None,
@@ -152,9 +181,9 @@ def build_w430_analysis(preview, form_data, method_data, control_data):
                 if len(matches) != 1:
                     issues.append("未取得唯一樣品 B 空白。")
                 else:
-                    row["corrected_signal"] = raw_row["absorbance"] - matches[0]["absorbance"]
-                    # A: subtract absorbance before inversion (the intercept is applied once).
-                    row["blank_mass"] = matches[0]["absorbance"] / slope
+                    row["corrected_signal"] = _round(_d(signal) - _d(_round(matches[0]["absorbance"])))
+                    # A: display blank contribution separately; net mass comes from corrected signal.
+                    row["blank_mass"] = _mass(_round(matches[0]["absorbance"]), slope)
             elif raw_row["buffer"] == "A":
                 row["buffer"] = "B"
                 matches = bkb_rows.get((raw_row["measured_at"][:10], raw_row["batch"]), [])
@@ -164,7 +193,7 @@ def build_w430_analysis(preview, form_data, method_data, control_data):
                     issues.append("同批次 BKB 資料異常或 D 不為 1，無法計算。")
                 else:
                     row["blank_id"] = matches[0]["sample_id"]
-                    row["blank_mass"] = (matches[0]["absorbance"] - intercept) / slope
+                    row["blank_mass"] = _mass(_round(matches[0]["absorbance"]), slope, intercept)
             else:
                 issues.append("緩衝液尚未確認。")
         elif role == "BKB":
@@ -175,9 +204,12 @@ def build_w430_analysis(preview, form_data, method_data, control_data):
         else:
             row["blank_mass"] = 0.0
         if role != "SAMPLE_BLANK" and not issues and row["blank_mass"] is not None:
-            row["net_mass"] = ((row["corrected_signal"] - intercept) / slope
-                               if "corrected_signal" in row else mass - row["blank_mass"])
-            concentration = row["net_mass"] / volume * 1000.0 * dilution
+            if row["buffer"] == "A" and role in {"SAMPLE", "DUP", "MS", "MSD"}:
+                # Subtract the original four-place absorbances before regression.
+                row["net_mass"] = _mass(row["corrected_signal"], slope, intercept)
+            else:
+                row["net_mass"] = _round(_d(mass) - _d(row["blank_mass"]))
+            concentration = _concentration(row["net_mass"], volume, dilution)
             row.update(calculated_concentration=concentration, sample_concentration=concentration,
                        qaqc_concentration=concentration)
             if role == "SAMPLE":

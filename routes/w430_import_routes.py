@@ -168,8 +168,8 @@ def import_w430():
                 form, method, control, report = (bundle[k] for k in ("form_data", "method_data", "control_data", "report_data"))
                 work_id, revision = bundle["work_id"], bundle["revision"]
                 preview, original = bundle["state"]["preview"], bundle["state"]["parsed_data"]
-                analysis = _evaluate(preview, form, method, control, bundle["state"]["analysis_state"].get("prm_results", []))
                 submitted = bundle["work_status"] == "SUBMITTED"
+                analysis = bundle["state"]["analysis_state"] if submitted else _evaluate(preview, form, method, control, bundle["state"]["analysis_state"].get("prm_results", []))
                 formal_analysis_id = bundle["formal_analysis_id"]
                 apply_w430_remarks(analysis, {str(b["batch_no"]): b.get("batch_remark", "")
                     for b in bundle["state"]["analysis_state"].get("qaqc_3a_results", [])})

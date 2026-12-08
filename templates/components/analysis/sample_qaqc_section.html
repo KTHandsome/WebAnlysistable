@@ -456,7 +456,9 @@
     "
     data-w430-group="{{ row.edit_group|default('') }}"
     {% if w430_live_calculation|default(false) %}
-    data-w430-base-concentration="{{ row.calculated_concentration / row.dilution_factor if row.calculated_concentration is not none else '' }}"
+    data-w430-base-concentration="{{ row.net_mass / row.sample_volume * 1000 if row.net_mass is not none else '' }}"
+    data-w430-net-mass="{{ row.net_mass if row.net_mass is not none else '' }}"
+    data-w430-volume="{{ row.sample_volume }}"
     data-w430-base-spike="{{ row.spike_concentration / row.dilution_factor if row.spike_concentration is not none else '' }}"
     data-w430-base-qdl="{{ row.qdl / row.dilution_factor }}"
     data-w430-decimals="{{ sample_concentration_decimals }}"

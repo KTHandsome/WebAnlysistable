@@ -111,7 +111,7 @@ button.phyon-record-action:disabled {
     </div>
   </div>
   {% if work_notice %}<p role="status" style="color:#15803d;font-size:13px;">{{ work_notice }}</p>{% endif %}
-  <p>方法：W430　儀器：{{ form_data.get('instrument_id', '') }}　類別：{{ form_data.get('category', '') }}　檢測代碼：{{ control_data.get('EXAMNO', '') }}　水樣體積：{{ method_data.get('SAMPLE_VOLUME_DEFAULT', '100') }} mL　基準 QDL：{{ '%g'|format(qdl_value) if qdl_value is not none else '—' }} mg/L</p>
+  <p>方法：W430　儀器：{{ form_data.get('instrument_id', '') }}　類別：{{ form_data.get('category', '') }}　檢測代碼：{{ control_data.get('EXAMNO', '') }}　水樣體積：{{ method_data.get('SAMPLE_VOLUME_DEFAULT', '100') }} mL　基準 QDL：{{ '%.2f'|format(qdl_value) if qdl_value is not none else '—' }} mg/L</p>
   {% include "components/analysis/performance_section.html" %}
   {% if pfm_token %}
   <form id="w430-pfm-save" method="post" action="{{ url_for('w430_import_bp.import_w430') }}">
@@ -169,7 +169,7 @@ button.phyon-record-action:disabled {
 </details>
 {% endif %}
 <script id="w430-edit-config" type="application/json">{{ {"csrf_token":csrf_token,"context_token":context_token,"preview_token":preview_token,"submitted":work_submitted}|tojson }}</script>
-<script src="{{ url_for('static', filename='js/w430_sample_operations.js', v='20261025-excel1') }}"></script>
+<script src="{{ url_for('static', filename='js/w430_sample_operations.js', v='20261208-precision-r1') }}"></script>
 {% include "components/analysis/performance_trend_modal.html" %}
 <script>
 (function () {

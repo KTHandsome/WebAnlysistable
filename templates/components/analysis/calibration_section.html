@@ -70,14 +70,14 @@
         <div>
             <strong>斜率 a</strong><br>
             <span id="calibration-slope-display">
-                {{ "%.5f"|format(calibration_result.slope) }}
+                {{ ("%.6f" if method_data and method_data.get("METHOD_CODE", "")|upper == "W430" else "%.5f")|format(calibration_result.slope) }}
             </span>
         </div>
 
         <div>
             <strong>截距 b</strong><br>
             <span id="calibration-intercept-display">
-                {{ "%.5f"|format(calibration_result.intercept) }}
+                {{ ("%.6f" if method_data and method_data.get("METHOD_CODE", "")|upper == "W430" else "%.5f")|format(calibration_result.intercept) }}
             </span>
         </div>
 
@@ -127,14 +127,14 @@
         
         <span id="calibration-equation-display">
             Y =
-            {{ "%.5f"|format(calibration_result.slope) }}
+            {{ ("%.6f" if method_data and method_data.get("METHOD_CODE", "")|upper == "W430" else "%.5f")|format(calibration_result.slope) }}
             X
         
             {% if calibration_result.intercept >= 0 %}
             +
             {% endif %}
         
-            {{ "%.5f"|format(calibration_result.intercept) }}
+            {{ ("%.6f" if method_data and method_data.get("METHOD_CODE", "")|upper == "W430" else "%.5f")|format(calibration_result.intercept) }}
         </span>
         
         &nbsp;&nbsp;
@@ -273,7 +273,9 @@
                                 padding: 8px;
                                 text-align: right;
                         ">
-                        {% if method_data and method_data.METHOD_CODE|upper == "W532" %}
+                        {% if method_data and method_data.METHOD_CODE|upper == "W430" %}
+                        {{ "%.4f"|format(point.back_calculated_x) }}
+                        {% elif method_data and method_data.METHOD_CODE|upper == "W532" %}
                         {{ "%.2f"|format(point.back_calculated_x) }}
                         {% else %}
                         {{ "%.7f"|format(point.back_calculated_x) }}
