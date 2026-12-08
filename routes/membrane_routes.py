@@ -84,6 +84,7 @@ def entry():
     method = str(method or form.get('method_code','')).upper()
     if method not in {'E202','E230'}:
         return '請先選擇E202或E230。',400
+    actor = owner
     db = SessionLocal()
     try:
         repo = AnalysisWorkDraftRepository(db)
@@ -218,9 +219,13 @@ def entry():
                 return jsonify(formal=True,work_id=work_id,revision=revision,url=url_for('analysis_record_bp.analysis_record_detail',analysis_id=aid))
             db.commit()
             return jsonify(work_id=work_id,revision=revision,url=url_for('membrane_bp.entry',draft=work_id,method=method),time_checks=validate_times(data,form))
-        lookup = load_page(item,form,user,request.args,current_app.logger)
+        # Restoring an existing selection needs no live LIMS connection.
+        lookup = (dict(start=form['analysis_start_date'], end=form['analysis_start_date'], rows=None, error=None)
+                  if saved else load_page(item,form,user,request.args,current_app.logger))
+        from services.bio_draft_list_service import list_bio_drafts
+        draft_works = list_bio_drafts(db, actor, method)
         return render_template('methods/membrane_entry.html',form=form,item=item,control=control,report=report,
-            lookup=lookup,draft=saved,csrf=session['membrane_csrf'],method=method,active_page='analysis_basic')
+            lookup=lookup,draft=saved,draft_works=draft_works,csrf=session['membrane_csrf'],method=method,active_page='analysis_basic')
     except DraftConflictError:
         db.rollback()
         return jsonify(error='暫存已有新版本，請重新開啟再修改。'),409

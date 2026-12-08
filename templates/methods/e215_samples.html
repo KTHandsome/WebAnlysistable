@@ -49,16 +49,16 @@ button.phyon-record-action:disabled {
 <section class="eacs-card">
   <h2 class="eacs-card-title">查詢樣品</h2>
   {% if lookup.test_employee %}<p role="status"><strong>開發測試｜查詢人員：{{ lookup.test_employee }}</strong></p>{% endif %}
-  <form method="get" action="{{ url_for('e215_manual_entry') }}">
+  {% if not e215_draft %}<form method="get" action="{{ url_for('e215_manual_entry') }}">
     <input type="hidden" name="lookup" value="1">
     <label>收樣起日 <input style="font: inherit; font-size: 16px; padding: 6px 8px; min-width: 9em;" type="date" name="received_from" value="{{ lookup.start }}" max="{{ lookup.end }}" required></label>
     <span>至分析日 {{ lookup.end }}</span>
     <button type="submit" class="eacs-button eacs-button-primary">查詢樣品</button>
-  </form>
+  </form>{% else %}<p>已恢復暫存樣品；如需重新查詢 LIMS，請另開新工作。</p>{% endif %}
   <button type="button" id="e215-manual-entry" class="eacs-button eacs-button-primary">手動輸入（無 LIMS）</button>
   {% if lookup.error %}<p role="alert">{{ lookup.error }}</p>
   {% elif lookup.rows == [] %}<p role="status">沒有符合條件的樣品。</p>{% endif %}
-  {% if lookup.rows and not lookup.manual and not lookup.error %}
+  {% if lookup.rows and not lookup.manual and not lookup.error and not e215_draft %}
     <p><button type="button" id="e215-picker-open" class="eacs-button">選擇樣品（{{ lookup.rows|length }} 筆）</button></p>
   {% endif %}
     <dialog id="e215-picker" aria-labelledby="e215-picker-title" style="width:min(900px,92vw);max-height:85vh;padding:20px;border:1px solid #ccd5df;border-radius:10px">

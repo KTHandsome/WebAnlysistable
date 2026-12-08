@@ -6,8 +6,22 @@
   <p>{{ report.DOC_NO }}｜版次：{{ report.REVISION }}</p>
   <p>E215｜{{ item.EXAMNAME }}｜{{ item.EXAMNO }}｜類別：{{ item.CATEGORY_CODE }}</p>
   <p>分析日期：{{ form.analysis_start_date }} ～ {{ form.analysis_end_date }}｜填表日期：{{ form.form_date }}</p>
-  <p>基本資料已確認。檢驗紀錄欄位尚未開放登錄。</p>
+  <p>基本資料已確認。可登錄檢驗紀錄或恢復暫存工作。</p>
   <a href="{{ url_for('basic_info') }}">返回基本資料</a>
 </div>
+<details class="eacs-card" {% if not e215_draft %}open{% endif %}>
+  <summary>我的 E215 暫存工作（最近 {{ draft_works|length }} 筆）</summary>
+  {% if draft_works %}
+  <div style="overflow-x:auto"><table class="eacs-table" style="width:100%;font-size:13px;margin-top:10px;">
+    <thead><tr><th>分析日期</th><th>類別</th><th>檢測代碼</th><th>樣品數</th><th>更新時間</th><th>操作</th></tr></thead>
+    <tbody>{% for work in draft_works %}<tr>
+      <td>{{ work.analysis_date }}</td><td>{{ work.category }}</td><td>{{ work.exam_no }}</td>
+      <td>{{ work.sample_count }}</td><td>{{ work.updated_at }}</td>
+      <td><a href="{{ url_for('e215_manual_entry', draft=work.work_id) }}">繼續工作</a></td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+  {% else %}<p>目前沒有未送審的暫存工作。</p>{% endif %}
+  <p style="font-size:12px;color:#64748b">切換工作前請先暫存目前修改；未暫存的內容不會自動保存。</p>
+</details>
 {% include "methods/e215_samples.html" %}
 {% endblock %}

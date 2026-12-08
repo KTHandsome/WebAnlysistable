@@ -77,6 +77,20 @@
   <p>DUP 管制上限：<strong>{{ control.DC_UCL or '未設定管制界限（不自動判定）' }}</strong>（{{ control.CTRL_YEAR }}年度）</p>
   <p><a href="{{ url_for('basic_info') }}">返回基本資料</a></p>
 </section>
+<details class="eacs-card" {% if not draft %}open{% endif %}>
+  <summary>我的 {{ method }} 暫存工作（最近 {{ draft_works|length }} 筆）</summary>
+  {% if draft_works %}
+  <div style="overflow-x:auto"><table class="eacs-table" style="width:100%;font-size:13px;margin-top:10px;">
+    <thead><tr><th>分析日期</th><th>類別</th><th>檢測代碼</th><th>樣品數</th><th>更新時間</th><th>操作</th></tr></thead>
+    <tbody>{% for work in draft_works %}<tr>
+      <td>{{ work.analysis_date }}</td><td>{{ work.category }}</td><td>{{ work.exam_no }}</td>
+      <td>{{ work.sample_count }}</td><td>{{ work.updated_at }}</td>
+      <td><a href="{{ url_for('membrane_bp.entry', method=method, draft=work.work_id) }}">繼續工作</a></td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+  {% else %}<p>目前沒有未送審的暫存工作。</p>{% endif %}
+  <p style="font-size:12px;color:#64748b">切換工作前請先暫存目前修改；未暫存的內容不會自動保存。</p>
+</details>
 <section class="eacs-card mf-head">
   <span id="mf-status" role="status" style="margin-right:auto"></span>
   <style>
@@ -120,12 +134,12 @@ button.phyon-record-action:disabled {
 </section>
 <section class="eacs-card">
   <h2>查詢樣品</h2>
-  <form method="get" action="{{ url_for('membrane_bp.entry') }}" class="mf-head">
+  {% if not draft %}<form method="get" action="{{ url_for('membrane_bp.entry') }}" class="mf-head">
     <input type="hidden" name="lookup" value="1"><input type="hidden" name="method" value="{{ method }}">
     <label>收樣起日 <input type="date" name="received_from" value="{{ lookup.start }}" max="{{ lookup.end }}" required></label>
     <span>至分析日 {{ lookup.end }}</span>
     <button class="eacs-button eacs-button-primary">查詢樣品</button>
-  </form>
+  </form>{% else %}<p>已恢復暫存樣品；如需重新查詢 LIMS，請另開新工作。</p>{% endif %}
   <p><button type="button" id="mf-manual" class="eacs-button">新增手動樣品（無 LIMS）</button>
   {% if lookup.rows %}<button type="button" id="mf-picker-open" class="eacs-button">選擇樣品（{{ lookup.rows|length }}筆）</button>{% endif %}</p>
   {% if lookup.error %}<p class="mf-error">{{ lookup.error }}</p>{% elif lookup.rows == [] %}<p>沒有符合條件的樣品。</p>{% endif %}

@@ -761,6 +761,7 @@ def e215_manual_entry():
     manual_test = request.method == "GET" and request.args.get("manual_test") == "1"
     work_id = payload.get("work_id") if request.method == "POST" else (
         None if manual_test else request.args.get("draft"))
+    actor = owner
     db = SessionLocal()
     try:
         repo = AnalysisWorkDraftRepository(db)
@@ -776,7 +777,14 @@ def e215_manual_entry():
             if saved["work_status"] != "EDITING" or saved["state"].get("e215_format") != 1:
                 raise ValueError("Invalid E215 draft")
             form = saved["form_data"]
-        item, error = e215_entry_service.validate_entry(form, e215_entry_service.load_options(app.root_path))
+        # Existing drafts use their saved exam identity, not the current basic-info session.
+        exam = str(form.get("selected_exam_no") or "")
+        category = str(form.get("category") or "")
+        if saved and category in {"D", "W", "G"} and exam in {category + "-E21501", category + "-E21502"}:
+            item = dict(EXAMNO=exam, CATEGORY_CODE=category, EXAMNAME=form.get("exam_name", ""), REPORT_CODE="BIO_RECORD")
+            error = None
+        else:
+            item, error = e215_entry_service.validate_entry(form, e215_entry_service.load_options(app.root_path))
         if not error and item and not work_id:
             try:
                 check_examitem_new_record(app.root_path, item["EXAMNO"])  # stage36a1-direct-e215
@@ -784,7 +792,7 @@ def e215_manual_entry():
                 error = str(exc)
         if error:
             return (jsonify(error=error), 400) if request.method == "POST" else redirect(url_for("basic_info"))
-        report, error = load_report_setting(item)
+        report, error = (saved["report_data"], None) if saved else load_report_setting(item)
         if error or not report:
             message = error or "查無 BIO_RECORD 報表設定。"
             return (jsonify(error=message), 400) if request.method == "POST" else (render_e215_basic_info(form, message), 400)
@@ -952,7 +960,9 @@ def e215_manual_entry():
             return jsonify(revision=revision, work_id=work_id, url=url_for("e215_manual_entry", draft=work_id))
 
         lookup = saved["state"]["lookup"] if saved else load_page(item, form, user, {} if manual_test else request.args, app.logger)
-        return render_template("methods/e215_entry.html", form=form, item=item, report=report,
+        from services.bio_draft_list_service import list_bio_drafts
+        draft_works = list_bio_drafts(db, actor, "E215")
+        return render_template("methods/e215_entry.html", form=form, item=item, report=report, draft_works=draft_works,
             active_page="analysis_basic", lookup=lookup, e215_csrf=session["e215_draft_csrf"],
             e215_draft=dict(work_id=work_id, revision=saved["revision"], data=saved["state"]["data"]) if saved else None)
     except DraftConflictError:
