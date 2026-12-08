@@ -97,7 +97,7 @@ def build_w430_pdf(report, method, control, form, analysis):
     signals = _decimals(method,"PDF_SIGNAL_DECIMALS")
     masses = _decimals(method,"PDF_CALIBRATION_BACKCALC_DECIMALS")
     xs = _decimals(method,"PDF_CALIBRATION_X_DECIMALS")
-    if analysis.get("w430_precision_version") in {"R1", "R2"}:
+    if analysis.get("w430_precision_version") in {"R1", "R2", "R3"}:
         places = signals = masses = xs = 4
     calibration = analysis["calibration_result"]
     def page_header(batch_number):
@@ -142,7 +142,7 @@ def build_w430_pdf(report, method, control, form, analysis):
         right=[Spacer(1,equation_height),p("儀器性能查核（UV）",heading),
                table(["查核項目／實際測定時間","吸光度","管制範圍","判定"],pfm,[110,48,79,35],half),
                Spacer(1,5),p("年度 MDL：{} mg/L\n基準 QDL：{} mg/L".format(_number(control.get("DETECT_LIMITED"),3),_number(analysis.get("qdl_value"),2))),
-               p(("A 液：先扣空白吸光度再回歸，淨含量取4位後換算。\n含量欄各自取位，相減末位可能不同。" if analysis.get("w430_precision_version") == "R2" else "A 液：先扣樣品空白吸光度再回歸。") + "\nB 液：扣完整 BKB 回歸含量。\nBKB 空白濃度：回歸含量扣 1.5 mg 後換算。")]
+               p(("A 液：先扣空白吸光度再回歸，淨含量取4位後換算。\n含量欄各自取位，相減末位可能不同。" if analysis.get("w430_precision_version") == "R2" else "A 液：先扣樣品空白吸光度再回歸。\n扣除含量＝測定含量－淨含量（取位後）。" if analysis.get("w430_precision_version") == "R3" else "A 液：先扣樣品空白吸光度再回歸。") + "\nB 液：扣完整 BKB 回歸含量。\nBKB 空白濃度：回歸含量扣 1.5 mg 後換算。")]
         paired=Table([[left,"",right]],colWidths=[half,10,half],hAlign="LEFT")
         paired.setStyle(TableStyle([("VALIGN",(0,0),(-1,-1),"TOP"),("LEFTPADDING",(0,0),(-1,-1),0),
                                     ("RIGHTPADDING",(0,0),(-1,-1),0),("TOPPADDING",(0,0),(-1,-1),0),("BOTTOMPADDING",(0,0),(-1,-1),0)]))

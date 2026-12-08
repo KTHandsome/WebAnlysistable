@@ -65,7 +65,7 @@ def build_w430_analysis(preview, form_data, method_data, control_data):
         "calibration_result": None, "calibration_rows": [], "sample_qaqc_rows": [],
         "qaqc_3a_results": [], "prm_results": [], "qdl_value": None,
         "analysis_warnings": [], "analysis_error": None,
-        "w430_precision_version": "R2",
+        "w430_precision_version": "R3",
     }
     raw = deepcopy(preview["rows"])
     for row in raw:
@@ -207,6 +207,10 @@ def build_w430_analysis(preview, form_data, method_data, control_data):
             if row["buffer"] == "A" and role in {"SAMPLE", "DUP", "MS", "MSD"}:
                 # Subtract the original four-place absorbances before regression.
                 row["net_mass"] = _mass(row["corrected_signal"], slope, intercept)
+                # Preserve the independently calculated blank contribution; the record
+                # deduction reconciles the two four-place reported masses.
+                row["blank_mass_independent"] = row["blank_mass"]
+                row["blank_mass"] = _round(_d(mass) - _d(row["net_mass"]))
             else:
                 row["net_mass"] = _round(_d(mass) - _d(row["blank_mass"]))
             concentration = _concentration(row["net_mass"], volume, dilution)
