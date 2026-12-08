@@ -17,9 +17,18 @@ def build_coliform_lims(record, state, template_path):
     data = LimsExportData()
     seen = set()
     sids = state["data"]["samples"]
+    from services.bio_batch_service import batch_groups
+    groups = batch_groups(state["data"], require_nonempty=True)
+    if len(groups) != len(state["e215_batches"]):
+        raise ValueError("正式紀錄批次數不符。")
     lookup = {row["sid"]: row["number"] for row in state["lookup"]["rows"]}
     offset = 0
     for index, batch in enumerate(state["e215_batches"], 1):
+        source_batch = state["data"]["batches"][index-1]
+        if len(batch["rows"]) != len(groups[index-1])+1:
+            raise ValueError("正式紀錄批次樣品數不符。")
+        if "batch_id" in source_batch and (batch.get("batch_id") != source_batch["batch_id"] or batch.get("sample_ids") != groups[index-1]):
+            raise ValueError("正式紀錄批次歸屬不符。")
         batch_no = _build_batch_no(analysis_date, exam, index)
         for row in batch["rows"][1:]:  # formal snapshot starts each batch with its lab blank
             if offset >= len(sids):

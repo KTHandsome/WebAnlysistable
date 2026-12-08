@@ -30,6 +30,8 @@ def result(raw, factor):
 
 def formal_state(state, exam_no):
     data = state["data"]
+    from services.bio_batch_service import batch_groups
+    groups = batch_groups(data, require_nonempty=True)
     names = {r["sid"]: r["number"] for r in state["lookup"]["rows"]}
     notes = {r["sid"]: str(r.get("lims_note2") or "") for r in state["lookup"]["rows"]}
     dual = exam_no in ("W-E21502", "D-E21502", "G-E21502")
@@ -37,7 +39,9 @@ def formal_state(state, exam_no):
     for index, batch in enumerate(data["batches"]):
         if not all(v.strip() for k,v in enumerate(batch["fields"]) if k != 3):
             raise ValueError("請填完整批次資料。")
-        ids = [None] + data["samples"][index*10:index*10+10]
+        ids = [None] + groups[index]
+        if len(batch["rows"]) != len(ids):
+            raise ValueError("批次樣品明細不完整。")
         detail = []
         for sid, row in zip(ids, batch["rows"]):
             name = names[sid] if sid is not None else "實驗室空白"
@@ -79,6 +83,9 @@ def formal_state(state, exam_no):
             samples.append(dict(sample_id=name, role="BLANK" if sid is None else "SAMPLE",
                 dilution_factor=int(report_line["factor"]),
                 remark="；".join(x for x in [target + " MPN/100 mL", notes.get(sid, "") if sid is not None else "", str(row.get("remark") or "")] if x)))
-        batches.append(dict(fields=batch["fields"], rows=detail))
+        result_batch = dict(fields=batch["fields"], rows=detail)
+        if "batch_id" in batch:
+            result_batch.update(batch_id=batch["batch_id"], sample_ids=list(groups[index]))
+        batches.append(result_batch)
     validate_batches(batches, include_ecoli=dual)
     return dict(state, e215_batches=batches, sample_qaqc_rows=samples)

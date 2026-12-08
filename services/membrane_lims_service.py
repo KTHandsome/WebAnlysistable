@@ -36,10 +36,18 @@ def build_membrane_lims(record, state, template_path):
         raise ValueError('查無濾膜法正式快照。')
     analysis_date = str(record.analysis_start_date or '').strip()
     expected = state['data']['samples']
+    from services.bio_batch_service import batch_groups
+    groups = batch_groups(state['data'], membrane=True, require_nonempty=True)
+    if len(groups) != len(state['membrane_batches']):
+        raise ValueError('正式紀錄批次數不符。')
     data = LimsExportData();seen=set();offset=0;duplicates=[]
     for index,batch in enumerate(state['membrane_batches'],1):
         rows=[r for r in batch['rows'] if not r.get('blank')]
-        if not rows:raise ValueError('批次沒有樣品。')
+        if [r.get('sid') for r in rows] != [r['sid'] for r in groups[index-1]]:
+            raise ValueError('正式紀錄批次歸屬不符。')
+        source_batch=state['data']['batches'][index-1]
+        if 'batch_id' in source_batch and (batch.get('batch_id')!=source_batch['batch_id'] or batch.get('sample_ids')!=source_batch['sample_ids']):
+            raise ValueError('正式紀錄批次識別碼不符。')
         batch_no=_build_batch_no(analysis_date,exam,index)
         for row in rows:
             sample=str(row['number']).strip()
@@ -62,9 +70,10 @@ def build_membrane_lims(record, state, template_path):
         else:
             dup=chosen['result']['dup']
             try:
-                raw=float(dup['r']);number=float(Decimal(dup['display']))
-                if not isfinite(raw) or raw<0 or not isfinite(number) or number<0 or abs(raw-number)>0.000050001:
+                raw=float(dup['r']);display=str(dup['display'])
+                if not isfinite(raw) or raw<0 or display not in {format(raw, '.3f'), format(raw, '.4f')}:
                     raise ValueError()
+                number=float(format(raw, '.3f'))
             except (ValueError,KeyError,TypeError,InvalidOperation):
                 raise ValueError(chosen['number']+'：DUP數據無效。')
             label='第一筆實際數值' if chosen['result']['report'] not in {'<10','<1'} else '無實際數值，取第一筆未檢出'
@@ -80,12 +89,12 @@ def build_membrane_lims(record, state, template_path):
         analyst_name=record.analyst_name or '',analysis_method=record.method_name or '',
         analysis_date=analysis_date)
     # The shared exporter rounds RPD to one decimal. Only this workbook's DUP cells
-    # are written at four decimals; other methods/exporters remain unchanged.
+    # are written at three decimals; other methods/exporters remain unchanged.
     workbook=load_workbook(stream)
     sheet=workbook['Lims-品管數據']
     for row,value in enumerate(duplicates,5):
         sheet.cell(row,4).value=value
-        sheet.cell(row,4).number_format='0.0000'
+        sheet.cell(row,4).number_format='0.000'
     result=BytesIO();workbook.save(result);result.seek(0);return result
 
 

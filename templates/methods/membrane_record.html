@@ -128,7 +128,7 @@
         <td>{{ line.factor }}</td><td>{{ 100 if record.method_code == 'E230' else 10 }}</td><td>{{ line.x }}</td><td>{{ line.y }}</td>
         {% if loop.first %}
         <td rowspan="{{ row.lines|length }}">{% if r.factor is not none %}{{ r.factor }} 倍；{% endif %}{{ r.reason }}</td>
-        <td rowspan="{{ row.lines|length }}">{{ r.report }}</td><td rowspan="{{ row.lines|length }}">{{ r.dup.display }}</td>
+        <td rowspan="{{ row.lines|length }}">{{ r.report }}</td><td rowspan="{{ row.lines|length }}">{{ '%.3f'|format(r.dup.r) if r.dup.r is defined and r.dup.r is not none else r.dup.display }}</td>
         <td rowspan="{{ row.lines|length }}" style="color:{{ '#64748b' if r.dup.passed is none or (r.dup.applicable is defined and not r.dup.applicable) else ('#15803d' if r.dup.passed else '#b91c1c') }}">{{ '不適用' if r.dup.applicable is defined and not r.dup.applicable else ('未設定管制界限' if r.dup.passed is none else ('通過（免管制）' if r.dup.exempt else ('通過' if r.dup.passed else '不符合'))) }}</td> <!-- stage36a2 -->
         <td rowspan="{{ row.lines|length }}" style="white-space:pre-wrap;overflow-wrap:anywhere;max-width:220px">{% if row.holding_warning|default('') %}{{ row.holding_warning }}
 {% endif %}{{ row.remark|default('') or '—' }}</td>

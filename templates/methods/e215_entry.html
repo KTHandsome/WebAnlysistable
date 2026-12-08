@@ -17,11 +17,35 @@
     <tbody>{% for work in draft_works %}<tr>
       <td>{{ work.analysis_date }}</td><td>{{ work.category }}</td><td>{{ work.exam_no }}</td>
       <td>{{ work.sample_count }}</td><td>{{ work.updated_at }}</td>
-      <td><a href="{{ url_for('e215_manual_entry', draft=work.work_id) }}">繼續工作</a></td>
+      <td><a href="{{ url_for('e215_manual_entry', draft=work.work_id) }}">繼續工作</a> <button type="button" class="eacs-button" style="color:#b91c1c;margin-left:8px" data-bio-discard="{{ work.work_id }}" data-revision="{{ work.revision }}">刪除</button></td>
     </tr>{% endfor %}</tbody>
   </table></div>
   {% else %}<p>目前沒有未送審的暫存工作。</p>{% endif %}
   <p style="font-size:12px;color:#64748b">切換工作前請先暫存目前修改；未暫存的內容不會自動保存。</p>
 </details>
+<script>
+(()=>{
+ const panel=document.currentScript.previousElementSibling;
+ const current={{ e215_draft.work_id if e215_draft else none|tojson }}, method={{ 'E215'|tojson }};
+ const csrf={{ e215_csrf|tojson }}, endpoint={{ url_for('membrane_bp.discard_draft')|tojson }};
+ panel.addEventListener('click',async event=>{
+  const button=event.target.closest('[data-bio-discard]');if(!button||button.disabled)return;
+  const id=button.dataset.bioDiscard;
+  const row=button.closest('tr');
+  const description=Array.from(row.cells).slice(0,4).map(c=>c.textContent.trim()).join(' / ');
+  if(!confirm('確認刪除暫存：'+description+'\n此工作將作廢且無法由頁面恢復。'+(id===current?'\n目前工作未暫存的修改也將丟失。':'')))return;
+  button.disabled=true;
+  try{
+   const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json','X-Bio-CSRF':csrf},body:JSON.stringify({method,work_id:id,revision:Number(button.dataset.revision)})});
+   const result=await response.json();if(!response.ok||!result.ok)throw new Error(result.error||'刪除失敗');
+   if(id===current){location.assign({{ url_for('e215_manual_entry')|tojson }});return;}
+   row.remove();
+   const remaining=panel.querySelectorAll('[data-bio-discard]').length;
+   panel.querySelector('summary').textContent='我的 '+method+' 暫存工作（目前顯示 '+remaining+' 筆）';
+   if(!remaining){const p=document.createElement('p');p.textContent='目前清單已清空；重新開啟可查詢其他暫存。';panel.append(p);}
+  }catch(error){alert(error.message);button.disabled=false;}
+ });
+})();
+</script>
 {% include "methods/e215_samples.html" %}
 {% endblock %}

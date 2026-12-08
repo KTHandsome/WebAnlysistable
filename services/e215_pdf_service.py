@@ -134,9 +134,17 @@ def build_coliform_pdf(batches, report, preview=False, include_ecoli=False):
         headings = ["樣品編號", "檢測項目", "採樣日期\n時間" if per_sample else "採樣時間", "定量盤\n孔數", "稀釋\n倍數",
                     "大孔\n陽性數", "小孔\n陽性數", "查表值\n× 倍數",
                     "選取\n倍數", "報告值\nMPN/100 mL"]
-        col_widths = [91, 64, 65 if per_sample else 47, 42, 38, 40, 40, 53, 42]
+        col_widths = [91, 64, 65 if per_sample else 47, 42, 46, 40, 40, 53, 42]
         col_widths.append(right-left-sum(col_widths))
         table = Table([headings] + rows, colWidths=col_widths, rowHeights=[33]+[24 if per_sample else 20]*len(rows))
+        # Plain Table strings do not wrap; shrink only cells that would overflow.
+        fit_cells = []
+        for ri, row in enumerate(rows, 1):
+            for ci in (4,5,6,7,9):
+                text = str(row[ci])
+                size = min(9, 9*(col_widths[ci]-12)/max(1,pdfmetrics.stringWidth(text,FONT,9)))
+                if size < 9:
+                    fit_cells.append(("FONTSIZE", (ci,ri), (ci,ri), size))
         table.setStyle(TableStyle(spans + [
             ("FONTNAME", (0,0), (-1,-1), FONT),
             ("FONTSIZE", (0,0), (-1,-1), 9),
@@ -144,7 +152,7 @@ def build_coliform_pdf(batches, report, preview=False, include_ecoli=False):
             ("VALIGN", (0,0), (-1,-1), "MIDDLE"),
             ("GRID", (0,0), (-1,-1), 0.45, black),
             ("BOX", (0,0), (-1,-1), 0.85, black),
-        ]))
+        ] + fit_cells))
         _, table_h = table.wrapOn(pdf, right-left, height)
         if y - 103 - table_h < 90:
             raise ValueError("表格超過頁尾簽核區。")

@@ -85,12 +85,36 @@
     <tbody>{% for work in draft_works %}<tr>
       <td>{{ work.analysis_date }}</td><td>{{ work.category }}</td><td>{{ work.exam_no }}</td>
       <td>{{ work.sample_count }}</td><td>{{ work.updated_at }}</td>
-      <td><a href="{{ url_for('membrane_bp.entry', method=method, draft=work.work_id) }}">繼續工作</a></td>
+      <td><a href="{{ url_for('membrane_bp.entry', method=method, draft=work.work_id) }}">繼續工作</a> <button type="button" class="eacs-button" style="color:#b91c1c;margin-left:8px" data-bio-discard="{{ work.work_id }}" data-revision="{{ work.revision }}">刪除</button></td>
     </tr>{% endfor %}</tbody>
   </table></div>
   {% else %}<p>目前沒有未送審的暫存工作。</p>{% endif %}
   <p style="font-size:12px;color:#64748b">切換工作前請先暫存目前修改；未暫存的內容不會自動保存。</p>
 </details>
+<script>
+(()=>{
+ const panel=document.currentScript.previousElementSibling;
+ const current={{ draft.work_id if draft else none|tojson }}, method={{ method|tojson }};
+ const csrf={{ csrf|tojson }}, endpoint={{ url_for('membrane_bp.discard_draft')|tojson }};
+ panel.addEventListener('click',async event=>{
+  const button=event.target.closest('[data-bio-discard]');if(!button||button.disabled)return;
+  const id=button.dataset.bioDiscard;
+  const row=button.closest('tr');
+  const description=Array.from(row.cells).slice(0,4).map(c=>c.textContent.trim()).join(' / ');
+  if(!confirm('確認刪除暫存：'+description+'\n此工作將作廢且無法由頁面恢復。'+(id===current?'\n目前工作未暫存的修改也將丟失。':'')))return;
+  button.disabled=true;
+  try{
+   const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json','X-Bio-CSRF':csrf},body:JSON.stringify({method,work_id:id,revision:Number(button.dataset.revision)})});
+   const result=await response.json();if(!response.ok||!result.ok)throw new Error(result.error||'刪除失敗');
+   if(id===current){location.assign({{ url_for('membrane_bp.entry', method=method)|tojson }});return;}
+   row.remove();
+   const remaining=panel.querySelectorAll('[data-bio-discard]').length;
+   panel.querySelector('summary').textContent='我的 '+method+' 暫存工作（目前顯示 '+remaining+' 筆）';
+   if(!remaining){const p=document.createElement('p');p.textContent='目前清單已清空；重新開啟可查詢其他暫存。';panel.append(p);}
+  }catch(error){alert(error.message);button.disabled=false;}
+ });
+})();
+</script>
 <section class="eacs-card mf-head">
   <span id="mf-status" role="status" style="margin-right:auto"></span>
   <style>
@@ -151,7 +175,7 @@ button.phyon-record-action:disabled {
     <p class="mf-head"><button type="button" id="mf-all" class="eacs-button">全選</button><button type="button" id="mf-cancel" class="eacs-button">取消</button><button type="button" id="mf-confirm" class="eacs-button eacs-button-primary">確定</button></p>
   </dialog>
 </section>
-<section class="eacs-card"><h2>1. 樣品檢驗紀錄</h2><p id="mf-count"></p><div id="mf-batches"></div>
+<section class="eacs-card"><h2>1. 樣品檢驗紀錄</h2><p id="mf-count"></p><button type="button" id="mf-add-batch" class="eacs-button">新增檢驗批次</button><div id="mf-batches"></div>
 <p class="mf-note">{{ '每皿過濾10 mL，稀釋倍數1＝原液、10＝10¹；程式依E202規定選皿。' if method == 'E202' else '每皿取100 mL待測液，結果為兩皿菌落數平均乘以稀釋倍數。' }}<br>菌落數可填非負整數或TNTC。DUP以原始菌落數計算；一皿為0時兩皿都加1，兩皿均小於20免管制。<br>輸入後自動計算；可暫存未完成資料；儲存分析紀錄前須通過時間、空白及DUP檢查，儲存後進入待審核。採樣至培養超過24小時會提示，但不阻擋儲存；請於備註說明記錄。數據頁PDF為預覽；正式紀錄頁PDF使用儲存快照。LIMS品管每批次匯出一筆代表DUP，備註記錄代表樣品。</p>
 </section>
 <script>
@@ -192,14 +216,36 @@ function timeSelect(value,label,write,dateToo=false){
 }
 const newLine=()=>({factor:'1',x:'',y:''});
 function newRow(sid,number,source=null){return {sid,number,time:(source?.sampled_at||'').split('T')[1]||'',sampling_date_override:(source?.sampled_at||'').split('T')[0]||'',sampled_at:source?.sampled_at||'',received_at:source?.received_at||'',lims_note2:source?.lims_note2||'',remark:source?.lims_note2||'',lines:[newLine()]};}
-function newBatch(){return {medium:'m-ENDO-Agar',temperature:'35 ± 1',sampling_date:'',received_at:'',start:'',end:'',blank:{lines:[newLine()]}};}
+let batchSerial=0;
+function newBatch(){return {batch_id:'B'+(++batchSerial),sample_ids:[],medium:'m-ENDO-Agar',temperature:'35 ± 1',sampling_date:'',received_at:'',start:'',end:'',blank:{lines:[newLine()]}};}
 function td(tr,node){const c=tr.insertCell();if(node instanceof Node)c.append(node);else c.textContent=node;return c;}
+// Legacy draft membership is converted once, never re-sliced after edits.
+for(const [i,b] of data.batches.entries()){
+ if(!b.batch_id){b.batch_id='B'+(i+1);b.sample_ids=data.samples.slice(i*10,i*10+10).map(r=>r.sid);}
+ batchSerial=Math.max(batchSerial,Number(b.batch_id.slice(1))||0);
+}
+function reorderSamples(){const rows=new Map(data.samples.map(r=>[r.sid,r]));data.samples=data.batches.flatMap(b=>b.sample_ids.map(sid=>rows.get(sid)));}
+function newBatchChecked(){if(data.batches.length>=500){message('最多500批次。',true);return null;}const b=newBatch();data.batches.push(b);return b;}
+function appendSample(row,batch=null){
+ if(busy||data.samples.length>=500)return false;
+ if(!batch)batch=data.batches[data.batches.length-1];
+ if(!batch||batch.sample_ids.length>=10)batch=newBatchChecked();
+ if(!batch)return false;
+ data.samples.push(row);batch.sample_ids.push(row.sid);reorderSamples();return true;
+}
+function changedStructure(){version++;render();invalidate();}
+function addManual(batch=null){if(busy||data.samples.length>=500)return;let sid;do{sid='MANUAL-'+(++serial);}while(data.samples.some(s=>s.sid===sid));if(appendSample(newRow(sid,''),batch))changedStructure();}
+function batchButton(label,fn,disabled=false){const el=document.createElement('button');el.type='button';el.className='eacs-button';el.textContent=label;el.disabled=disabled;el.addEventListener('click',()=>{if(!busy)fn();});return el;}
+get('mf-add-batch').addEventListener('click',()=>{if(!busy&&newBatchChecked())changedStructure();});
 function render(){
- while(data.batches.length<Math.ceil(data.samples.length/10))data.batches.push(newBatch());
- data.batches.length=Math.ceil(data.samples.length/10);root.replaceChildren();
- get('mf-count').textContent='已選 '+data.samples.length+' 筆樣品';
+ root.replaceChildren();
+ get('mf-count').textContent='已選 '+data.samples.length+' 筆樣品／'+data.batches.length+' 批次';
  data.batches.forEach((batch,index)=>{
- const section=document.createElement('section');const heading=document.createElement('h3');heading.textContent='批次 '+(index+1);section.append(heading);
+ const section=document.createElement('section');const heading=document.createElement('h3');heading.textContent='批次 '+(index+1)+'（'+batch.sample_ids.length+'/10 筆樣品）';section.append(heading);
+  const actions=document.createElement('div');actions.className='mf-head';
+  actions.append(batchButton('新增手動樣品',()=>addManual(batch),batch.sample_ids.length>=10||data.samples.length>=500));
+  actions.append(batchButton('刪除空批次',()=>{if(!batch.sample_ids.length&&confirm('確定刪除此空批次及其空白、培養設定？')){data.batches.splice(index,1);changedStructure();}},!!batch.sample_ids.length));
+  section.append(actions);
  if(!Object.prototype.hasOwnProperty.call(batch,'inspection_date'))batch.inspection_date={{ form.analysis_start_date|tojson }};
  const timeCheck=document.createElement('div');timeCheck.dataset.timeCheck=String(index);timeCheck.setAttribute('role','status');section.append(timeCheck);
  const meta=document.createElement('div');meta.className='mf-meta';
@@ -233,10 +279,16 @@ function render(){
  const columns=document.createElement('colgroup');for(const width of [10,11,11,26,9,8,6,7,12]){const col=document.createElement('col');col.style.width=width+'%';columns.append(col);}table.append(columns);
  const header=table.createTHead().insertRow();for(const text of ['樣品編號','採樣日期時間','收檢日期時間','原始數據','選用結果','報告值(CFU/100 mL)','DUP差異','符合性','備註說明']){const th=document.createElement('th');th.textContent=text;header.append(th);}
  const body=table.createTBody();
- const rows=[{...batch.blank,sid:'BLANK-'+index,number:'實驗室空白',blank:true},...data.samples.slice(index*10,index*10+10)];
+ const rows=[{...batch.blank,sid:'BLANK-'+index,number:'實驗室空白',blank:true},...data.samples.filter(r=>batch.sample_ids.includes(r.sid))];
  for(const row of rows){
   const tr=body.insertRow();tr.dataset.sid=row.sid;
-  if(row.blank)td(tr,row.number);else{const name=input('text',row.number,'樣品編號');name.maxLength=64;name.addEventListener('input',()=>row.number=name.value);td(tr,name);}
+  if(row.blank)td(tr,row.number);else{const name=input('text',row.number,'樣品編號');name.maxLength=64;name.addEventListener('input',()=>row.number=name.value);const sampleCell=td(tr,name);
+    const move=document.createElement('select');move.className='eacs-form-control';move.setAttribute('aria-label','移動樣品批次');move.add(new Option('移至其他批次',''));
+    data.batches.forEach((dest,j)=>{if(dest===batch)return;const opt=new Option('批次 '+(j+1)+'（'+dest.sample_ids.length+'/10）',dest.batch_id);opt.disabled=dest.sample_ids.length>=10;move.add(opt);});
+    move.addEventListener('change',()=>{const dest=data.batches.find(b=>b.batch_id===move.value);if(busy||!dest||dest.sample_ids.length>=10){move.value='';return;}if(!confirm('確定移動樣品？原始數據及採樣日期保留，須重新確認目的批次培養與品管資料。')){move.value='';return;}
+      const day=row.sampling_date_override||batch.sampling_date||'';if(day)row.sampling_date_override=day;
+      batch.sample_ids=batch.sample_ids.filter(s=>s!==row.sid);dest.sample_ids.push(row.sid);reorderSamples();changedStructure();});
+    sampleCell.append(move,batchButton('刪除樣品',()=>{if(confirm('確定刪除此樣品及所有稀釋數據？')){batch.sample_ids=batch.sample_ids.filter(s=>s!==row.sid);data.samples=data.samples.filter(s=>s.sid!==row.sid);changedStructure();}}));}
   td(tr,row.blank?'—':samplingControl(row));
   td(tr,row.blank?'—':timeSelect(row.received_at||'','收檢日期時間',v=>row.received_at=v,true));
   const details=document.createElement('div');const lines=document.createElement('table');lines.className='mf-rows';
@@ -263,12 +315,12 @@ function stableOutput(tr,text){const box=document.createElement('div');box.textC
 root.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.isComposing&&event.target.matches('input[type="text"],input[type="number"]')){event.preventDefault();event.stopPropagation();}});
 function invalidate(){version++;root.querySelectorAll('[data-time-check]').forEach(el=>{el.textContent='時間已修改，正在重新檢查。';el.style.color='#64748b';});root.querySelectorAll('[data-result]').forEach(el=>{el.textContent='尚未計算';el.classList.remove('mf-error');});root.querySelectorAll('[data-dup]').forEach(el=>{el.textContent='—';el.classList.remove('mf-error');});root.querySelectorAll('[data-report]').forEach(el=>{el.textContent='—';});root.querySelectorAll('[data-compliance]').forEach(el=>{el.textContent='未判定';el.className='mf-result mf-neutral';el.removeAttribute('title');});message('資料已修改，尚未暫存。');scheduleCalculation();}
 root.addEventListener('input',invalidate);root.addEventListener('change',invalidate);
-get('mf-manual').addEventListener('click',()=>{if(busy||data.samples.length>=500)return;let sid;do{sid='MANUAL-'+(++serial);}while(data.samples.some(s=>s.sid===sid));data.samples.push(newRow(sid,''));version++;render();scheduleCalculation();});
+get('mf-manual').addEventListener('click',()=>addManual());
 const dialog=get('mf-picker'), boxes=[...dialog.querySelectorAll('input[type=checkbox]')];let picked=[];
-get('mf-picker-open')?.addEventListener('click',()=>{if(data.samples.length){message('請另開一份紀錄選取LIMS樣品，避免取代現有輸入。',true);return;}picked=[];boxes.forEach(b=>b.checked=false);dialog.showModal();});
+get('mf-picker-open')?.addEventListener('click',()=>{if(busy)return;const existing=new Set(data.samples.map(r=>r.sid));picked=[];boxes.forEach(b=>{b.checked=existing.has(b.dataset.sid);b.disabled=b.checked;});dialog.showModal();});
 boxes.forEach(b=>b.addEventListener('change',()=>{if(b.checked)picked.push(b.dataset.sid);else picked=picked.filter(x=>x!==b.dataset.sid);}));
 get('mf-all').addEventListener('click',()=>{boxes.forEach(b=>{if(!b.checked){b.checked=true;picked.push(b.dataset.sid);}});});get('mf-cancel').addEventListener('click',()=>dialog.close());
-get('mf-confirm').addEventListener('click',()=>{if(picked.length>500){message('最多500筆。',true);return;}data.samples=picked.map(sid=>{const b=boxes.find(b=>b.dataset.sid===sid);return newRow(sid,b.dataset.number,limsRows.find(r=>String(r.sid)===sid));});version++;render();scheduleCalculation();dialog.close();});
+get('mf-confirm').addEventListener('click',()=>{if(picked.length+data.samples.length>500){message('最多500筆。',true);return;}if(busy)return;for(const sid of picked){const b=boxes.find(b=>b.dataset.sid===sid);if(!appendSample(newRow(sid,b.dataset.number,limsRows.find(r=>String(r.sid)===sid))))break;}changedStructure();dialog.close();});
 async function persist(action,automatic=false){
  if(busy){if(automatic)autoPending=true;return;}
  if(!data.samples.length){if(!data.samples.length)message('請先加入樣品。',true);return;}

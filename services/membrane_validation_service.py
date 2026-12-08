@@ -5,6 +5,8 @@ from services.membrane_dates_service import normalize_data
 
 def validate_times(data,form=None,strict=False):
     data=normalize_data(data);results=[]
+    from services.bio_batch_service import batch_groups
+    groups=batch_groups(data, membrane=True, require_nonempty=strict)
     def parse(value,pattern,fmt,label,issues):
         if not isinstance(value,str) or not value:
             issues.append(label+'尚未填寫。');return None
@@ -21,7 +23,8 @@ def validate_times(data,form=None,strict=False):
         end=stamp(batch.get('end'),'培養結束日期時間',issues)
         if start and end and not timedelta(hours=22)<=end-start<=timedelta(hours=26):
             issues.append('培養開始至結束須介於22～26小時（含邊界）。')
-        for row in data.get('samples',[])[i*10:i*10+10]:
+        if not groups[i]:issues.append('尚未加入樣品，空批次不可正式儲存或匯出。')
+        for row in groups[i]:
             name=row.get('number') or row.get('sid') or '未命名樣品'
             sampled=stamp(row.get('sampled_at'),name+'：採樣日期時間',issues)
             received=stamp(row.get('received_at'),name+'：收檢日期時間',issues)

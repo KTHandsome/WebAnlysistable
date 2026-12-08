@@ -40,8 +40,8 @@ def validate_data(data, method):
             if line['factor'] not in {'1','10','100','1000','10000','100000','1000000'}:
                 raise ValueError('稀釋倍數不符。')
     batches = data.get('batches')
-    if not isinstance(batches,list) or len(batches) != (len(data['samples'])+9)//10:
-        raise ValueError('批次資料不符。')
+    from services.bio_batch_service import batch_groups
+    batch_groups(data, membrane=True)
     for batch in batches:
         if not isinstance(batch,dict) or any(not isinstance(batch.get(k),str) or len(batch[k]) > 256 for k in ('medium','temperature','sampling_date','received_at','start','end')):
             raise ValueError('批次欄位格式錯誤。')
@@ -127,17 +127,17 @@ def entry():
             if saved:
                 trusted = {str(r.get('sid')): str(r.get('lims_note2') or '')
                            for r in saved['state'].get('data', {}).get('samples', [])}
-            elif any(not str(row['sid']).startswith('MANUAL-') for row in data['samples']):
+            else:
+                trusted = {}
+            if any(not str(row['sid']).startswith('MANUAL-') and str(row['sid']) not in trusted for row in data['samples']):
                 from services.membrane_samples_service import load_page as lookup_note_page
                 lookup_start = form.get('analysis_start_date', '')
                 verified_page = lookup_note_page(item, form, user,
                     {'lookup':'1', 'received_from':str(payload.get('received_from') or lookup_start)}, current_app.logger)
                 if verified_page.get('error'):
                     raise ValueError('無法驗證 LIMS 樣品資訊：'+verified_page['error'])
-                trusted = {str(r['sid']):str(r.get('lims_note2') or '')
-                           for r in (verified_page.get('rows') or [])}
-            else:
-                trusted = {}
+                for r in (verified_page.get('rows') or []):
+                    trusted.setdefault(str(r['sid']),str(r.get('lims_note2') or ''))
             for sample in data['samples']:
                 sid = str(sample['sid'])
                 if not sid.startswith('MANUAL-') and sid not in trusted:
@@ -251,5 +251,40 @@ def review_record(analysis_id, action):
     except Exception:
         db.rollback()
         raise
+    finally:
+        db.close()
+
+
+@bp.route('/analysis/bio/drafts/discard', methods=['POST'])
+@login_required
+def discard_draft():
+    import secrets
+    from database import SessionLocal
+    from services.bio_draft_delete_service import discard_bio_draft
+    user = get_current_user() or {}
+    actor = str(user.get('user_id') or '').strip()
+    payload = request.get_json(silent=True)
+    if not actor or not isinstance(payload, dict):
+        return jsonify(error='無法取得使用者或資料格式錯誤。'), 400
+    method = payload.get('method')
+    if not isinstance(method, str) or method not in {'E202', 'E230', 'E215'}:
+        return jsonify(error='不支援此方法。'), 400
+    token = session.get('e215_draft_csrf' if method == 'E215' else 'membrane_csrf', '')
+    if not token or not secrets.compare_digest(token, request.headers.get('X-Bio-CSRF', '')):
+        return jsonify(error='頁面已失效，請重新開啟。'), 403
+    db = SessionLocal()
+    try:
+        if not discard_bio_draft(db, actor, method, payload.get('work_id'), payload.get('revision')):
+            db.rollback()
+            return jsonify(error='暫存已變更、已送審或無法刪除，請重新開啟頁面。'), 409
+        db.commit()
+        return jsonify(ok=True)
+    except (ValueError, TypeError, PermissionError):
+        db.rollback()
+        return jsonify(error='暫存資料不符或無法刪除。'), 400
+    except Exception:
+        db.rollback()
+        current_app.logger.exception('Bio draft discard failed')
+        return jsonify(error='刪除暫存失敗，請聯絡管理員。'), 500
     finally:
         db.close()

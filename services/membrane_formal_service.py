@@ -9,6 +9,8 @@ def formal_state(data, method, control, linked_id=None):
     if method not in {'E202','E230'} or not data.get('samples'):
         raise ValueError('請至少加入一筆樣品。')
     data=normalize_data(data)
+    from services.bio_batch_service import batch_groups
+    groups=batch_groups(data, membrane=True, require_nonempty=True)
     time_checks=validate_times(data, strict=True)
     batches, samples, names = [], [], set()
     for i, raw in enumerate(data['batches']):
@@ -19,7 +21,7 @@ def formal_state(data, method, control, linked_id=None):
             if not str(batch.get(key) or '').strip():
                 raise ValueError('批次{}：培養基及培養溫度不可空白。'.format(i+1))
         rows = [dict(batch['blank'], number='實驗室空白', sid='BLANK-'+str(i), blank=True)]
-        rows += deepcopy(data['samples'][i*10:i*10+10])
+        rows += deepcopy(groups[i])
         for row in rows:
             name = row.get('number','').strip()
             if not name:

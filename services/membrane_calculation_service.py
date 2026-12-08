@@ -35,9 +35,9 @@ def duplicate(x, y, upper):
     r = abs(log10(a)-log10(b))
     exempt = x < 20 and y < 20
     if no_limit:
-        return dict(r=r, display=format(r, '.4f'), upper=None, exempt=False,
+        return dict(r=r, display=format(r, '.3f'), upper=None, exempt=False,
                     applicable=True, passed=None, status='未設定管制界限，未判定')
-    return dict(r=r, display=format(r, '.4f'), upper=upper, exempt=exempt,
+    return dict(r=r, display=format(r, '.3f'), upper=upper, exempt=exempt,
                 passed=exempt or r <= upper,
                 status='兩皿均小於20，免管制' if exempt else ('通過' if r <= upper else '超出管制上限，須重新分析'))
 

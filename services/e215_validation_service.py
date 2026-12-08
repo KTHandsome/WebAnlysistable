@@ -61,7 +61,9 @@ def validate_batches(batches, include_ecoli=False):
     for index, batch in enumerate(batches, 1):
         prefix = '批次 {}：'.format(index)
         rows = batch.get('rows') or []
-        require_default = any(not row.get('sampling_date_override') for row in rows[1:]) or len(rows) <= 1
+        if not 2 <= len(rows) <= 11:
+            raise ValueError(prefix + '每批須有1～10筆樣品及實驗室空白。')
+        require_default = any(not row.get('sampling_date_override') for row in rows[1:])
         sampling, start = _batch_dates(batch.get('fields', []), prefix, require_default)
         if not rows or rows[0].get('sample_id') != '實驗室空白':
             raise ValueError(prefix + '缺少實驗室空白。')

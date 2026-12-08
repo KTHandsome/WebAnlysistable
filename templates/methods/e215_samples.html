@@ -135,6 +135,7 @@ button.phyon-record-action:disabled {
 <section class="eacs-card" id="e215-sample-preview" hidden>
   <h2 class="eacs-card-title">1. 樣品檢驗紀錄</h2>
   <p id="e215-preview-count" role="status"></p>
+  <button type="button" id="e215-add-batch" class="eacs-button">新增檢驗批次</button>
   <div id="e215-preview-list" data-dual="{{ '1' if item.EXAMNO in ('W-E21502', 'D-E21502', 'G-E21502') else '0' }}"></div>
   <p>每個執行倍數各填一列；1 倍 = 10⁰，10 倍 = 10¹。選取倍數只作標記。修改後請按「暫存分析資料」；可用暫存網址重新開啟。</p>
 </section>
@@ -151,6 +152,13 @@ button.phyon-record-action:disabled {
   const limsSampleMap = new Map({{ (lookup.rows or []) | tojson }}.map(row => [String(row.sid), row]));
   const blankRows = new Map();
   const batchFields = new Map();
+  let memberships = [], batchSerial = 0;
+  function addBatch(){if(memberships.length>=500){message('最多500批次。');return null;}const batch={batch_id:'B'+(++batchSerial),sample_ids:[]};memberships.push(batch);return batch;}
+  function appendSid(sid,batch=null){if(!batch)batch=memberships[memberships.length-1];if(!batch||batch.sample_ids.length>=10)batch=addBatch();if(!batch)return false;batch.sample_ids.push(sid);return true;}
+  function reorderConfirmed(){confirmed=new Map(memberships.flatMap(b=>b.sample_ids.map(sid=>[sid,confirmed.get(sid)])));}
+  function structureChanged(){reorderConfirmed();renderBatches();dirty();refreshPdfButton();}
+  function batchButton(label,fn,disabled=false){const el=document.createElement('button');el.type='button';el.className='eacs-button';el.textContent=label;el.disabled=disabled;el.addEventListener('click',()=>{if(!saving)fn();});return el;}
+  get('e215-add-batch').addEventListener('click',()=>{if(!saving&&addBatch())structureChanged();});
   // Finite 24-hour selectors; canonical value remains YYYY-MM-DDTHH:mm.
   function make24HourControl(field, accessibleLabel) {
     field.hidden = true;
@@ -259,6 +267,7 @@ button.phyon-record-action:disabled {
   }
   function makeRow(number, isBlank, sid) {
     const row = document.createElement("tr");
+    row.dataset.sampleName=number;
     const cell = () => row.insertCell();
     const idCell = cell();
     idCell.className = "e215-sample-id";
@@ -513,12 +522,12 @@ button.phyon-record-action:disabled {
   }
   function renderBatches() {
     list.replaceChildren();
-    const entries = [...confirmed];
-    for (let offset = 0; offset < entries.length; offset += 10) {
-      const samples = entries.slice(offset, offset + 10);
-      const batch = offset / 10 + 1;
+    get('e215-preview-count').textContent='已選 '+confirmed.size+' 筆樣品／'+memberships.length+' 批次';
+    for (const [index,membership] of memberships.entries()) {
+      const samples=membership.sample_ids.map(sid=>[sid,confirmed.get(sid)]);
+      const batch=index+1;
       const title = document.createElement("h3");
-      title.textContent = "批次 " + batch + "（" + samples.length + " 筆樣品）";
+      title.textContent = "批次 " + batch + "（" + samples.length + "/10 筆樣品）";
       const scroll = document.createElement("div");
       scroll.style.overflowX = "auto";
       const table = document.createElement("table");
@@ -533,28 +542,35 @@ button.phyon-record-action:disabled {
         header.appendChild(th);
       }
       const body = table.createTBody();
-      const key = JSON.stringify(samples.map(([sid]) => sid));
-      if (!blankRows.has(key)) {
-        const previousKey=manual&&samples.length>1?JSON.stringify(samples.slice(0,-1).map(([sid])=>sid)):null;
-        blankRows.set(key,(previousKey&&blankRows.get(previousKey))||makeRow("實驗室空白", true));
-      }
+      const key=membership.batch_id;
+      if (!blankRows.has(key)) blankRows.set(key,makeRow("實驗室空白",true));
       body.appendChild(blankRows.get(key));
       for (const [sid, number] of samples) {
         if (!sampleRows.has(sid)) sampleRows.set(sid, makeRow(number, false, sid));
-        body.appendChild(sampleRows.get(sid));
+        const row=sampleRows.get(sid);
+        row.querySelector('.bio-batch-row-actions')?.remove();
+        const controls=document.createElement('div');controls.className='bio-batch-row-actions';
+        const move=document.createElement('select');move.className='eacs-form-control';move.setAttribute('aria-label','移動樣品批次');move.add(new Option('移至其他批次',''));
+        memberships.forEach((dest,j)=>{if(dest===membership)return;const opt=new Option('批次 '+(j+1)+'（'+dest.sample_ids.length+'/10）',dest.batch_id);opt.disabled=dest.sample_ids.length>=10;move.add(opt);});
+        move.addEventListener('change',()=>{const dest=memberships.find(b=>b.batch_id===move.value);if(saving||!dest||dest.sample_ids.length>=10){move.value='';return;}
+          if(!confirm('確定移動樣品？原始數據及採樣日期保留，須重新確認目的批次培養與品管資料。')){move.value='';return;}
+          const day=row.samplingDateOverride||row.defaultSamplingDate?.value||'';if(day)row.samplingDateOverride=day;
+          membership.sample_ids=membership.sample_ids.filter(x=>x!==sid);dest.sample_ids.push(sid);structureChanged();});
+        controls.append(move,batchButton('刪除樣品',()=>{if(confirm('確定刪除此樣品及所有稀釋數據？')){membership.sample_ids=membership.sample_ids.filter(x=>x!==sid);confirmed.delete(sid);sampleRows.delete(sid);structureChanged();}}));
+        row.cells[0].append(controls);body.appendChild(row);
       }
       scroll.appendChild(table);
       const headerRow = document.createElement("div");
       headerRow.className = "e215-batch-head";
-      if (!batchFields.has(key)) {
-        // When appending a manual sample to an existing batch, preserve its metadata.
-        const previousKey=manual&&samples.length>1?JSON.stringify(samples.slice(0,-1).map(([sid])=>sid)):null;
-        batchFields.set(key,(previousKey&&batchFields.get(previousKey))||makeBatchFields(batch));
-      }
+      if (!batchFields.has(key)) batchFields.set(key,makeBatchFields(batch));
       const fields=batchFields.get(key);
       const defaultDay=fields.querySelectorAll('.e215-batch-value')[3];
       const refreshDays=()=>{for(const row of [...body.rows].slice(1)){row.defaultSamplingDate=defaultDay;row.refreshSamplingDay();}};
       defaultDay.oninput=refreshDays;defaultDay.onchange=refreshDays;refreshDays();
+      const actions=document.createElement('div');
+      if(manual)actions.append(batchButton('新增手動樣品',()=>addManual(membership),samples.length>=10||confirmed.size>=500));
+      actions.append(batchButton('刪除空批次',()=>{if(!membership.sample_ids.length&&confirm('確定刪除此空批次及其空白、培養設定？')){memberships=memberships.filter(b=>b!==membership);blankRows.delete(key);batchFields.delete(key);structureChanged();}},!!samples.length));
+      title.append(document.createElement('br'),actions);
       headerRow.append(title, fields);
       list.append(headerRow, scroll);
     }
@@ -565,7 +581,7 @@ button.phyon-record-action:disabled {
   let pickedOrder = [];
   const open = () => {
     pickedOrder = [...confirmed.keys()];
-    boxes.forEach(box => { box.checked = confirmed.has(box.dataset.sid); });
+    boxes.forEach(box => { box.checked = confirmed.has(box.dataset.sid); box.disabled=box.checked; });
     update();
     dialog.showModal();
   };
@@ -589,11 +605,11 @@ button.phyon-record-action:disabled {
     const checked = new Map(boxes.filter(box => box.checked).map(box => [box.dataset.sid, box]));
     const picked = pickedOrder.filter(sid => checked.has(sid)).map(sid => checked.get(sid));
     if (!picked.length) return;
-    confirmed = new Map(picked.map(box => [
-      box.dataset.sid, box.closest("tr").cells[1].textContent.trim()
-    ]));
-    renderBatches();
-    get("e215-preview-count").textContent = "已選 " + confirmed.size + " 筆樣品";
+    if(saving)return;
+    const additions=picked.filter(box=>!confirmed.has(box.dataset.sid));
+    if(confirmed.size+additions.length>500){message('最多500筆樣品。');return;}
+    for(const box of additions){if(!appendSid(box.dataset.sid))break;confirmed.set(box.dataset.sid,box.closest('tr').cells[1].textContent.trim());}
+    reorderConfirmed();renderBatches();
     const preview = get("e215-sample-preview");
     preview.hidden = false;
     dialog.close();
@@ -615,7 +631,8 @@ button.phyon-record-action:disabled {
   };
   const tables = () => [...list.children].filter(el => el.firstElementChild?.tagName === "TABLE");
   function snapshot() {
-    return {samples: [...confirmed.keys()], batches: tables().map(scroll => ({
+    return {samples: [...confirmed.keys()], batches: tables().map((scroll,i) => ({
+      batch_id: memberships[i].batch_id, sample_ids: [...memberships[i].sample_ids],
       fields: [...scroll.previousElementSibling.querySelectorAll(".e215-batch-value")].map(el => el.value),
       rows: [...scroll.firstElementChild.tBodies[0].rows].map(row => ({
         time: row.querySelector('input[type="time"]')?.value || "",
@@ -633,6 +650,8 @@ button.phyon-record-action:disabled {
   if (draft) {
     const names = new Map(boxes.map(box => [box.dataset.sid, box.closest("tr").cells[1].textContent.trim()]));
     confirmed = new Map(draft.data.samples.map(sid => [sid, names.get(sid) || ""]));
+    memberships=draft.data.batches.map((b,i)=>({batch_id:b.batch_id||'B'+(i+1),sample_ids:b.sample_ids?[...b.sample_ids]:draft.data.samples.slice(i*10,i*10+10)}));
+    batchSerial=Math.max(0,...memberships.map(b=>Number(b.batch_id.slice(1))||0));
     renderBatches();
     tables().forEach((scroll, i) => {
       const batch = draft.data.batches[i];
@@ -656,7 +675,6 @@ button.phyon-record-action:disabled {
         row.cells[3].querySelector("tbody").dispatchEvent(new Event("change"));
       });
     });
-    get("e215-preview-count").textContent = "已選 " + confirmed.size + " 筆樣品";
     get("e215-sample-preview").hidden = false;
     save.disabled = false;
     submit.disabled = false;
@@ -684,6 +702,7 @@ button.phyon-record-action:disabled {
     if (saving || !confirmed.size) return;
     if (action === "submit" && !confirm("確定儲存正式分析紀錄並送審？")) return;
     saving = true;
+    if(action==="submit")list.inert=true;
     refreshPdfButton();
     save.disabled = true;
     submit.disabled = true;
@@ -728,6 +747,7 @@ button.phyon-record-action:disabled {
       message((action === "export_lims" ? "匯出 LIMS" : action === "preview_pdf" ? "匯出 PDF" : action === "submit" ? "儲存" : "暫存") + "未完成：" + err.message);
     } finally {
       saving = false;
+      list.inert=false;
       refreshPdfButton();
       save.disabled = false;
     submit.disabled = false;
@@ -744,7 +764,7 @@ button.phyon-record-action:disabled {
     get("e215-picker-open")?.remove();
   }
   setManualControls();
-  manualButton.addEventListener("click", () => {
+  function addManual(batch=null) {
     if (saving) return;
     if (!manual && (confirmed.size || workId)) {
       message("這份紀錄已選取 LIMS 樣品。請從基本資料另開一份紀錄，以手動輸入。");
@@ -753,17 +773,19 @@ button.phyon-record-action:disabled {
     if (confirmed.size >= 500) return;
     manual = true;
     setManualControls();
-    const sid = "MANUAL-" + (confirmed.size + 1);
+    let i=1;while(confirmed.has('MANUAL-'+i))i++;
+    const sid='MANUAL-'+i;
+    if(!appendSid(sid,batch))return;
     confirmed.set(sid, "");
-    renderBatches();
-    get("e215-preview-count").textContent = "手動樣品 " + confirmed.size + " 筆";
+    reorderConfirmed();renderBatches();
     get("e215-sample-preview").hidden = false;
     save.disabled = false;
     submit.disabled = false;
     if (typeof refreshPdfButton === "function") refreshPdfButton();
     dirty();
     sampleRows.get(sid)?.querySelector(".e215-sample-id input")?.focus();
-  });
+  }
+  manualButton.addEventListener('click',()=>addManual());
 })();
 </script>
 
@@ -799,6 +821,7 @@ button.phyon-record-action:disabled {
       const sampling = parseDay(batch.fields[3]);
       const start = parseStamp(batch.fields[4]);
       const end = parseStamp(batch.fields[5]);
+      if(!batch.rows.length)issues.push(prefix+"尚未加入樣品，空批次不可正式儲存或匯出。");
       const requireDefault=batch.rows.some(row=>!row.sampling_date_override);
       if (requireDefault && sampling === null) issues.push(prefix + '請填寫有效的預設採樣日期。');
       if (start === null) issues.push(prefix + '請填寫完整且有效的培養起始日期／時間。');
@@ -850,7 +873,7 @@ button.phyon-record-action:disabled {
       return {
         fields: [...head.querySelectorAll('.e215-batch-value')].map(field => field.value),
         rows: [...(table?.tBodies?.[0]?.rows || [])].slice(1).map(row => ({
-          name: row.cells[0].querySelector('input')?.value.trim() || row.cells[0].textContent.trim() || '未填樣品編號',
+          name: row.cells[0].querySelector('input')?.value.trim() || row.dataset.sampleName || '未填樣品編號',
           time: row.querySelector('input[type="time"]')?.value || '',
            sampling_date_override: row.samplingDateOverride || ''
         }))

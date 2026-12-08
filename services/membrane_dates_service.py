@@ -23,8 +23,10 @@ def effective_control(control):
 def normalize_data(data):
     if not isinstance(data,dict):raise ValueError('樣品資料格式錯誤。')
     result=deepcopy(data)
+    from services.bio_batch_service import batch_groups
+    groups=batch_groups(result, membrane=True)
     for i,batch in enumerate(result.get('batches',[])):
-        for row in result.get('samples',[])[i*10:i*10+10]:
+        for row in groups[i]:
             if 'sampling_date_override' in row:
                 day=row['sampling_date_override'] or batch.get('sampling_date','')
                 clock=row.get('time','')

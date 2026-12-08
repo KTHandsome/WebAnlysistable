@@ -38,8 +38,15 @@ def build_membrane_pdf(batches, report, method, method_name, analyst='', preview
     para=lambda value:Paragraph(escape(str(value if value is not None else '-')).replace('\n','<br/>'),style)
     width,height=A4;left=24;usable=width-48
     sample_dates=True  # always print actual sampling and receipt times per sample
-    widths=[72,54,54,25,23,28,28,24,53,35,45,106] if sample_dates else [72,35,25,23,28,28,24,53,35,45,179]
+    widths=[72,54,54,40,23,32,32,24,53,35,45,106] if sample_dates else [72,35,25,23,28,28,24,53,35,45,179]
     widths[-1]+=usable-sum(widths)
+    def cell(value, col):
+        # Numeric/result cells must fit one line, even for maximum dilution/count.
+        if col in (3,4,5,6,7,8,9):
+            text=str(value if value is not None else "-")
+            size=min(9, 9*(widths[col]-8)/max(1,pdfmetrics.stringWidth(text,FONT,9)))
+            return Paragraph(escape(text),ParagraphStyle("mf-single",parent=style,fontSize=size))
+        return para(value)
     headings=['樣品編號','採樣\n時間','稀釋\n倍數','體積\n(mL)','X\n培養皿','Y\n培養皿','選用\n倍數','報告值\nCFU/100 mL','DUP差異','符合性','備註說明']
     if sample_dates:headings=['樣品編號','採樣日期\n時間','收檢日期\n時間']+headings[2:]
     def meta_grid(batch):
@@ -73,6 +80,7 @@ def build_membrane_pdf(batches, report, method, method_name, analyst='', preview
         current=[];spans=[];heights=[]
         for row in batch['rows']:
             r=row['result'];dup=r['dup'];lines=row['lines']
+            dup_display=format(dup['r'], '.3f') if dup.get('r') is not None else dup['display']
             if not lines:raise ValueError('正式紀錄缺少原始數據。')
             # stage36a2: an unknown status must not be printed as a failure or PASS.
             compliance=('不適用' if dup.get('applicable') is False else
@@ -88,9 +96,9 @@ def build_membrane_pdf(batches, report, method, method_name, analyst='', preview
                     def shown(value):return roc(value,True).replace('.','/').replace(' ','\n') if value else '-'
                     sampled=row.get('sampled_at', (batch.get('sampling_date','')+'T'+row.get('time','')) if batch.get('sampling_date') and row.get('time') else '')
                     received=row.get('received_at',batch.get('received_at',''))
-                    raw.append([row['number'],shown(sampled) if not row.get('blank') else '-',shown(received) if not row.get('blank') else '-',line['factor'],100 if method=='E230' else 10,line['x'],line['y'],'是' if selected else '-',r['report'],dup['display'],compliance,note])
+                    raw.append([row['number'],shown(sampled) if not row.get('blank') else '-',shown(received) if not row.get('blank') else '-',line['factor'],100 if method=='E230' else 10,line['x'],line['y'],'是' if selected else '-',r['report'],dup_display,compliance,note])
                 else:
-                    raw.append([row['number'],row.get('time') or '-',line['factor'],100 if method=='E230' else 10,line['x'],line['y'],'是' if selected else '-',r['report'],dup['display'],compliance,note])
+                    raw.append([row['number'],row.get('time') or '-',line['factor'],100 if method=='E230' else 10,line['x'],line['y'],'是' if selected else '-',r['report'],dup_display,compliance,note])
             while raw:
                 n=min(len(raw),22-len(current))
                 if n==0:
@@ -98,7 +106,7 @@ def build_membrane_pdf(batches, report, method, method_name, analyst='', preview
                 merged=(0,1,2,8,9,10,11) if sample_dates else (0,1,7,8,9,10)
                 # Reduce the chunk until wrapped identifiers/results fit above the footer.
                 while n:
-                    block=[[para(v) for v in values] for values in raw[:n]]
+                    block=[[cell(v,col) for col,v in enumerate(values)] for values in raw[:n]]
                     row_h=24
                     for col in merged:
                         _,h=block[0][col].wrap(widths[col]-8,1000)

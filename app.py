@@ -804,13 +804,16 @@ def e215_manual_entry():
             sids, batches = data["samples"], data["batches"]
             if not isinstance(sids, list) or not 1 <= len(sids) <= 500 or any(not isinstance(s, str) for s in sids):
                 raise ValueError("Invalid samples")
-            if len(set(sids)) != len(sids) or not isinstance(batches, list) or len(batches) != (len(sids) + 9) // 10:
-                raise ValueError("Invalid batches")
+            from services.bio_batch_service import batch_groups
+            try:
+                groups = batch_groups(data)
+            except ValueError as exc:
+                return jsonify(error=str(exc)), 400
             for i, batch in enumerate(batches):
                 if not isinstance(batch, dict) or not isinstance(batch.get("fields"), list) or len(batch["fields"]) != 6:
                     raise ValueError("Invalid batch fields")
                 rows = batch.get("rows")
-                if not isinstance(rows, list) or len(rows) != len(sids[i*10:i*10+10]) + 1:
+                if not isinstance(rows, list) or len(rows) != len(groups[i]) + 1:
                     raise ValueError("Invalid rows")
                 for row_index, row in enumerate(rows):
                     if not isinstance(row, dict) or not isinstance(row.get("lines"), list) or not 1 <= len(row["lines"]) <= 50:
