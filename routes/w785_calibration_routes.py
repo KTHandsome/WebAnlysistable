@@ -40,6 +40,16 @@ def _w785_local_minute(value):
     return value.astimezone(timezone(timedelta(hours=8))).strftime('%Y-%m-%d %H:%M')
 
 
+def _w785_document_revision(value):
+    """Normalize a simple numeric revision for printing, without changing CSV."""
+    import re
+    revision = str(value).strip()
+    if re.fullmatch(r'[0-9]+(?:\.[0-9]{1,2})?', revision):
+        whole, _, fraction = revision.partition('.')
+        return whole + '.' + fraction.ljust(2, '0')
+    return revision
+
+
 def _csrf():
     if not session.get('w785_calibration_csrf'):
         session['w785_calibration_csrf'] = secrets.token_urlsafe(32)
@@ -880,6 +890,8 @@ def samples_quality_detail(batch_id, print_view=False):
                 **({'result_id': str(history['result_id'])} if history else {})))
         if request.args.get('check') == '1':
             return {'ok': True}, 200
+        setting = dict(setting)
+        setting['REVISION'] = _w785_document_revision(setting['REVISION'])
         def css_string(value):
             return '"' + ''.join('\\%06x' % ord(c) for c in str(value)) + '"'
         header_css = {'company':css_string(setting['COMPANY_NAME']),
