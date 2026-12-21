@@ -96,14 +96,14 @@ def get_saved(batch_history, actor):
     finally:
         db.close()
 
-def update_selection(result_id, file_id, actor, rows, selected_keys, reason):
+def update_selection(result_id, file_id, actor, rows, selected_keys, reason, recommendation=None, expected_saved=None):
     """rows: verified visible tuples (key, examno, default). Caller validates ownership.
 
     One audit row per change, including the first explicit choice. No snapshot edits.
     """
     ensure_schema()
     reason = str(reason or '').strip()[:240]
-    if any(key in selected_keys and not initial for key, _examno, initial in rows) and not reason:
+    if recommendation is None and any(key in selected_keys and not initial for key, _examno, initial in rows) and not reason:
         raise W785SelectionError('勾選非預設出具測項時，必須填寫原因。')
     now=datetime.utcnow()
     db=SessionLocal()
@@ -112,6 +112,12 @@ def update_selection(result_id, file_id, actor, rows, selected_keys, reason):
         with db.begin():
             from services.w785_transaction import lock_write
             lock_write(db, result_id=result_id, actor=actor)
+            if expected_saved is not None:
+                current = db.execute(select(selection_table).where(and_(
+                    selection_table.c.RESULT_ID==result_id,selection_table.c.ACTOR==actor))).mappings().all()
+                current = {(r['RESULT_ID'],r['FILE_ID'],r['COMPOUND_KEY']): r['IS_SELECTED']=='1' for r in current}
+                if current != expected_saved:
+                    raise W785SelectionError('出具選擇已更新，請重新整理。')
             for key, examno, initial in rows:
                 desired = key in selected_keys
                 old=db.execute(select(selection_table.c.IS_SELECTED).where(and_(
@@ -122,6 +128,8 @@ def update_selection(result_id, file_id, actor, rows, selected_keys, reason):
                 was = (old=='1') if old is not None else bool(initial)
                 if was == desired:
                     continue
+                if recommendation is not None and desired and not recommendation.get((result_id,file_id,key),False) and not reason:
+                    raise W785SelectionError('勾選非推薦出具測項時，必須填寫原因。')
                 if old is None:
                     db.execute(selection_table.insert().values(RESULT_ID=result_id,FILE_ID=file_id,
                         COMPOUND_KEY=key, ACTOR=actor, EXAMNO=examno,

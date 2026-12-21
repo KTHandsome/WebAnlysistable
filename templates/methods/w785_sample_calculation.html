@@ -25,12 +25,23 @@
 .w785s-page #w785s-trial table.w785s-result-table th:nth-child(12){width:8%!important}
 .w785s-page #w785s-trial table.w785s-result-table th:nth-child(13){width:7%!important}
 .w785s-page #w785s-trial table.w785s-result-table th:nth-child(14){width:9%!important}
+
+.w785s-page #w785s-trial .w785-scope-filtered tr[data-scope-extra="1"]{display:none!important}
+.w785s-page .w785-summary-list{margin:12px 0}
+.w785s-page .w785-summary-sample{border:1px solid #cddddd;border-radius:6px;margin:6px 0;padding:8px 10px;background:#fff}
+.w785s-page .w785-summary-sample>summary{cursor:pointer;font-weight:600;padding:3px}
+.w785s-page .w785-summary-table{width:100%;border-collapse:collapse;table-layout:auto}
+.w785s-page .w785-summary-table td,.w785s-page .w785-summary-table th{padding:6px 8px;border-bottom:1px solid #dce5e5;text-align:left;vertical-align:top}
+.w785s-page .w785-summary-warning{color:#956000;font-weight:600}
+.w785s-page .w785-summary-ok{color:#286b58;font-weight:600}
+.w785s-page .w785-summary-danger{color:#b42318;font-weight:600}
+.w785s-page .w785-scope-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:8px 0}
 </style>
 <section class="w785s-card" id="w785s-trial" style="margin-top:16px;background:#f8fbfc">
         <h2>樣品試算與計算結果</h2>
         <p class="w785s-help">本主批次使用同一檢量線快照；依分析子批次呈現全部量測，共用 CCV 僅參照原歸屬結果，尚不判定品管涵蓋。</p>
         <div class="w785s-note">試算僅供驗證，不代表符合 W785 全部品管要求。保留每份檔案的全部化合物、稀釋倍數及計算結果；出具勾選及 ND 顯示設定僅供草稿，不回寫 LIMS。最近 CCV 時間配對及正式 QC／MS／DUP 判定尚未啟用。</div>
-        {% if trial_options %}
+        {% if history_read_only %}<p class="w785s-note">歷史計算紀錄僅供查閱，不得修改或列印現行作業紀錄。 <a href="{{ url_for('w785_calibration_bp.samples_calculation_detail',batch_id=batch.batch_id) }}">返回目前紀錄</a></p>{% elif trial_options %}
         <form method="post" action="{{ url_for('w785_calibration_bp.samples_calculate', batch_id=batch.batch_id) }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           <label class="w785s-field">選擇本批採用檢量線的 RF／R.T. 試算快照
@@ -47,29 +58,51 @@
         {% endif %}
         {% if trial_history %}
         <div class="w785s-trial-heading">
-          <h3>已儲存的試算版本（{{ trial_history|length }}）</h3>
-          <div class="w785s-trial-tools">
-            <button class="w785s-trial-tool" type="button" onclick="setW785TrialsOpen(true)">全部展開</button>
-            <button class="w785s-trial-tool" type="button" onclick="setW785TrialsOpen(false)">全部收合</button>
-          </div>
+          <h3>{{ "歷史計算紀錄（唯讀）" if history_read_only else "目前計算紀錄" }}</h3>{% if histories|default([])|length>1 %}<details><summary>歷史計算紀錄（{{ histories|length-1 }} 筆）</summary><ul>{% for h in histories[1:] %}<li><a href="{{ url_for('w785_calibration_bp.samples_calculation_detail',batch_id=batch.batch_id,result_id=h.result_id) }}">{{ local_minute(h.created_at) }}｜{{ {"G":"地下水","D":"飲用水","W":"水質水量類"}.get((h.result|default({})).get("control_context",{}).get("category"),"類別待核對") }}</a></li>{% endfor %}</ul></details>{% endif %}
+
         </div>
-        <p class="w785s-help">最新試算版本預設展開；點擊檔案可查看各化合物濃度、R.T. 與品管試算結果。</p>
+        
         <div id="w785s-trial-list">
-        {% for history in trial_history %}
+        {% for history in trial_history[:1] %}
         <details class="w785s-version" {% if loop.first %}open{% endif %}>
           <summary>
             <span class="w785s-v-time" >{{ local_minute(history.created_at) }}</span>
             
-            <span class="w785s-v-status" title="{{ history.status }}">未核定試算</span>
+            <span class="w785s-v-status" title="{{ history.status }}">{{ "歷史紀錄（唯讀）" if history_read_only else "目前紀錄（未核定）" }}</span>
             <span class="w785s-v-arrow" aria-hidden="true">展開</span>
           </summary>
-          <div class="w785s-version-body">
+          <div class="w785s-version-body{% if history.report_plan %} w785-scope-filtered{% endif %}">
              <p class="w785s-help">{{ history.result.notice }}</p>
+             {% if history.report_plan %}<div class="w785-scope-toolbar"><strong>出具範圍：{{ history.report_plan.label }}（{{ history.report_plan.required|length }} 項）</strong><span class="w785s-small">設定版本 {{ history.report_plan.scope_sha[:12] }}</span>{% if history.report_plan.required|length < 62 %}<button type="button" class="w785s-trial-tool w785-scope-toggle" aria-expanded="false">顯示管制範圍外項目</button>{% endif %}</div><p class="w785s-small">目前依出具範圍顯示各量測檔 TARGET；IS／SS 照常顯示。全測項原始資料及 QA/QC 判定保留。</p>{% else %}<p class="w785s-note">出具推薦待核對：{{ history.report_plan_error }}。請勿使用未確認的出具選擇。</p>{% endif %}
              <p class="w785s-small">檢量線快照：{{ history.result.calibration_snapshot_id }}｜計算當時：{{ {'APPROVED':'已核定','CALCULATED_UNAPPROVED':'待核定'}.get(history.result.calibration_snapshot_status,'待核對') }}<br>SHA-256：{{ history.result.calibration_snapshot_sha256|default('舊版未保存',true) }}</p>
              {% if not history.sequence_view.valid %}<div class="w785s-note">歸屬無法核對，保留全部試算結果，不推定子批次。</div>{% elif not history.sequence_view.frozen %}<p class="w785s-small">舊版快照：依目前原始檔唯讀重建子批次，非當時計算保存的歸屬證據。</p>{% endif %}
              {% for warning in history.sequence_view.warnings %}<p class="w785s-small">待核對：{{ warning }}</p>{% endfor %}
+             {% if history.report_plan %}
+             <section class="w785-summary-list" aria-label="每個原樣的推薦出具清單">
+               <h3>樣品推薦出具清單</h3>
+               <p class="w785s-small">依原樣整合所有稀釋量測，顯示已保存的人工選擇及自動推薦；已選擇不代表品管符合。{% if not history_read_only %}調整下方量測勾選並保存後更新。{% else %}依目前規則顯示歷史試算，不代表當時的完整查核狀態。{% endif %}</p>
+               {% for sample in history.report_summary %}
+               <details class="w785-summary-sample" {% if loop.first or not sample.complete %}open{% endif %}>
+                 <summary>{{ sample.sample_id }}｜{{ sample.files|length }} 份量測｜
+                   <span class="w785-summary-ok">已單筆選擇 {{ sample.unique }}/{{ sample.required_count }} 項</span>
+                   {% if sample.missing %}｜<span class="w785-summary-warning">未選擇 {{ sample.missing }} 項</span>{% endif %}{% if sample.duplicate %}｜<span class="w785-summary-danger">重複 {{ sample.duplicate }} 項</span>{% endif %}{% if sample.extra %}｜另選範圍外 {{ sample.extra }} 項{% endif %}{% if sample.extra_duplicates %}<span class="w785-summary-danger">（重複 {{ sample.extra_duplicates }} 項）</span>{% endif %}{% if not sample.identity_ok %}｜<span class="w785-summary-warning">原樣識別待確認</span>{% endif %}
+                 </summary>
+                 <div class="w785s-scroll"><table class="w785-summary-table">
+                   <thead><tr><th>化合物</th><th>量測來源</th><th>採用倍數</th><th>樣品濃度（mg/L）</th><th>選擇狀態</th></tr></thead>
+                   <tbody>{% for item in sample.rows %}
+                     {% if item.entries|length == 1 %}{% set entry=item.entries[0] %}
+                     <tr><td>{{ item.compound }}{% if not item.required %} <span class="w785s-small">範圍外</span>{% endif %}</td><td>{{ entry.file.source_sample_id }}</td><td>{{ entry.file.factor }}</td><td>{{ rec.concentration(entry.file,entry.row)|trim }}</td><td class="{{ 'w785-summary-warning' if entry.manual or entry.conflict or '待 R.T. 確認' in entry.note else 'w785-summary-ok' }}">{{ entry.note or item.state }}{% if entry.manual %}（待 QA/QC 核對）{% endif %}{% if entry.conflict %} <span class="w785-summary-warning">稀釋量測矛盾待核對</span>{% endif %}</td></tr>
+                     {% else %}
+                     <tr><td>{{ item.compound }}{% if not item.required %} <span class="w785s-small">範圍外</span>{% endif %}</td><td>{% for entry in item.entries %}{{ entry.file.source_sample_id }}{% if not loop.last %}、{% endif %}{% else %}—{% endfor %}</td><td>—</td><td>—</td><td class="{{ 'w785-summary-danger' if item.entries else 'w785-summary-warning' }}">{{ item.state }}{% if item.entries %}：請保留一筆{% elif item.reason %}：{{ item.reason }}{% endif %}</td></tr>
+                     {% endif %}
+                   {% endfor %}</tbody>
+                 </table></div>
+               </details>
+               {% else %}<p class="w785s-note">目前沒有正式樣品量測。</p>{% endfor %}
+             </section>
+             {% endif %}
              {% set diluted_samples = history.result.files|selectattr('role', 'equalto', 'SAMPLE')|list %}
-             {% if diluted_samples %}
+             {% if diluted_samples and not history_read_only %}
              <div class="w785s-pref-list" aria-label="個別樣品未檢出顯示設定">
                <strong>稀釋樣品顯示設定（每份獨立）</strong>
                <p class="w785s-small">預設不勾選：ND 以原始年度 MDL 顯示；勾選並保存後，ND 限值乘上該檔倍數。介於 MDL 與 QDL 的檢出值一律以實測值乘倍數，並以前置 &lt; 顯示。這裡只變更顯示，不改寫原始資料、試算結果或出具勾選。</p>
@@ -106,7 +139,8 @@
                   <span class="w785s-small" aria-hidden="true">明細</span>
                 </summary>
                 <div class="w785s-file-body">
-                  {% if history.record_error %}<p class="w785s-note">{{ history.record_error }}（RF／列印待核對）</p>{% else %}<button type="button" class="w785s-trial-tool w785-record-print" data-url="{{ url_for('w785_calibration_bp.sample_record_print',batch_id=batch.batch_id,result_id=history.result_id,file_id=file.file_id,sha=history.input_sha256) }}">PDF 預覽／列印</button><span class="w785s-small w785-record-error" role="status"></span>{% endif %}
+                  {% if file.role == 'BFB' %}<p class="w785s-note">獨立 BFB：保留原始量測，不進行定量、出具選擇或一般檢驗紀錄列印。請至 2-4 確認 BFB。</p>{% else %}
+                  {% if history.record_error %}<p class="w785s-note">{{ history.record_error }}（RF／列印待核對）</p>{% elif not history_read_only %}<button type="button" class="w785s-trial-tool w785-record-print" data-url="{{ url_for('w785_calibration_bp.sample_record_print',batch_id=batch.batch_id,result_id=history.result_id,file_id=file.file_id,sha=history.input_sha256) }}">PDF 預覽／列印</button><span class="w785s-small w785-record-error" role="status"></span>{% endif %}
                   <p class="w785s-small">R.T. 顯示原始秒值換算三位小數；既有判定仍依原試算快照。</p>
                   {% if file.role in ['CCV','CCC'] %}<p class="w785s-small">{{ file.role }} 單點查核：使用本檢量線快照與方法設定的 CCV 目標濃度，容許相對誤差 ±{{ file.check_error_limit_pct|default(25, true) }}%。分析前後及每 12 小時的涵蓋性尚未判定。</p>{% endif %}
                   {% if file.role in ['BK','ICBK','CCBK'] %}<p class="w785s-small">空白依年度管制資料（Phyon_Control_年度.csv）的化合物 MDL × 方法設定倍率逐項比較；未建立英中／檢項對照或 MDL 缺漏者顯示待核對，未檢出（Area=0）只作 BK 暫符合試判，不視為定量零；正式品管仍需審核原始訊號、方法判定及 CCV 涵蓋。</p>{% endif %}
@@ -128,13 +162,14 @@
                   } %}
                   {% set rt_state_labels = {'PASS':'符合', 'FAIL':'不符合',
                     'NOT_DETECTED':'未偵測', 'NOT_EVALUATED':'未評估'} %}
-                   <p class="w785s-result-legend">保留全部 TARGET、IS 與 SS 明細。Area=0 且屬有效未檢出狀態時，BK／ICBK／CCBK 的樣品濃度與結果狀態顯示「&lt;2MDL」（須具有效年度 MDL 對照）；一般樣品及 DUP 顯示「&lt;ND=MDL值」及「MDL=MDL值」，以 mg/L 顯示，一般樣品未檢出預設以原始年度 MDL 顯示；每份稀釋樣品可透過上方 Checkbox 選擇是否乘上稀釋倍數。缺少 MDL 時顯示待核對，不能視為合格。未檢出不代表濃度為零，也不表示已核定；原有 R.T.、濃度及 QA/QC 試算快照均不變。</p>
+                   <p class="w785s-result-legend">原始資料保留全部 TARGET、IS 與 SS 明細。Area=0 且屬有效未檢出狀態時，BK／ICBK／CCBK 的樣品濃度與結果狀態顯示「&lt;2MDL」（須具有效年度 MDL 對照）；一般樣品及 DUP 顯示「&lt;ND=MDL值」及「MDL=MDL值」，以 mg/L 顯示，一般樣品未檢出預設以原始年度 MDL 顯示；每份稀釋樣品可透過上方 Checkbox 選擇是否乘上稀釋倍數。缺少 MDL 時顯示待核對，不能視為合格。未檢出不代表濃度為零，也不表示已核定；原有 R.T.、濃度及 QA/QC 試算快照均不變。</p>
                   <form method="post" action="{{ url_for('w785_calibration_bp.samples_report_select', batch_id=batch.batch_id) }}" class="w785s-selection-form">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                     <input type="hidden" name="result_id" value="{{ history.result_id }}">
                     <input type="hidden" name="file_id" value="{{ file.file_id }}">
+                    <input type="hidden" name="report_plan_token" value="{{ history.report_plan.token if history.report_plan else '' }}">
                   <div class="w785s-scroll"><table class="w785s-table w785s-result-table"><thead><tr>
-                    <th scope="col"><label style="display:inline-flex;flex-direction:column;align-items:center;gap:3px"><input type="checkbox" class="w785s-select-all" aria-label="全選本檔 TARGET" title="全選／取消全選本檔 TARGET">出具</label></th><th scope="col">序號</th><th>化合物（英文）</th><th>EXAMNO</th><th>角色</th><th>R.T.（min）</th><th>R.T. 判定</th><th>稀釋倍數</th><th>感應值 (Area)</th><th>RF 值</th><th>樣品濃度（mg/L）</th><th>回收率／查核誤差 (%)</th><th>BK 上限（mg/L）</th><th>結果狀態</th>
+                    <th scope="col"><label style="display:inline-flex;flex-direction:column;align-items:center;gap:3px"><input type="checkbox" class="w785s-select-all" {% if history_read_only %}disabled{% endif %} aria-label="全選本檔範圍內測項" title="全選／取消全選本檔範圍內測項">出具</label></th><th scope="col">序號</th><th>化合物（英文）</th><th>EXAMNO</th><th>角色</th><th>R.T.（min）</th><th>R.T. 判定</th><th>稀釋倍數</th><th>感應值 (Area)</th><th>RF 值</th><th>樣品濃度（mg/L）</th><th>回收率／查核誤差 (%)</th><th>BK 上限（mg/L）</th><th>結果狀態</th>
                   </tr></thead><tbody>
                   {% set visible = namespace(n=0) %}
                   {% for r in file.results %}
@@ -155,7 +190,7 @@
                    {% set diluted_result_mg_l = (r.concentration_ug_l|float / 1000.0) if r.concentration_ug_l is not none else none %}
                   {% set rt_state = (r.rt_status or 'NOT_EVALUATED')|upper %}
                   {% set state_class = 'w785s-state-bad' if state in ['IS_FAIL','SS_FAIL','RT_OUT_OF_RANGE','FAIL','MISSING_IS_OR_RF','MISSING','CCV_POINT_FAIL','BK_FAIL'] else ('w785s-state-ok' if state in ['IS_PASS','SS_PASS','PASS','CCV_POINT_PASS','BK_PASS','BK_NONDETECT_PROVISIONAL'] else ('w785s-state-warn' if state == 'NON_DETECT' else 'w785s-state-neutral')) %}
-                  <tr><td>{% if r.role == 'TARGET' %}<input type="hidden" name="visible" value="{{ r.report_selection_key }}"><input type="checkbox" name="selected" data-default-selected="{{ '1' if r.report_default_selected else '0' }}" value="{{ r.report_selection_key }}" {% if r.report_selected %}checked{% endif %} aria-label="出具 {{ r.compound }}" title="{% if file.role != 'SAMPLE' %}QA/QC 預設納入紀錄{% elif is_nd %}未檢出，可依 MDL 對照選擇出具（目前僅為試算）{% elif r.concentration_class == 'BELOW_MDL' %}測定值低於 MDL，請審慎確認{% elif r.concentration_class == 'BELOW_QDL' %}測定值低於 QDL，請審慎確認{% elif r.concentration_class == 'LIMIT_PENDING' or not r.concentration_class %}限值不足或未完成判定{% else %}達 QDL{% endif %}">{% else %}<span aria-label="內標或擬似標準品不需選擇">—</span>{% endif %}</td><td>{{ '%02d'|format(visible.n) }}</td><td>{{ r.compound }}</td><td title="{{ r.linked_chinese_name|default('', true) }}">{{ r.examno|default('待對照' if r.role == 'TARGET' else '—', true) }}</td><td>{{ r.role }}</td>
+                  <tr{% if history.report_plan and r.role == 'TARGET' and not r.report_scope_required %} data-scope-extra="1"{% endif %}><td>{% if r.role == 'TARGET' %}<input type="hidden" name="visible" value="{{ r.report_selection_key }}"><input type="checkbox" name="selected" data-default-selected="{{ '1' if r.report_default_selected else '0' }}" data-in-scope="{{ '1' if not history.report_plan or r.report_scope_required else '0' }}" value="{{ r.report_selection_key }}" {% if r.report_selected %}checked{% endif %} {% if history_read_only or not history.report_plan or r.report_blocked %}disabled{% endif %} aria-label="出具 {{ r.compound }}" title="{% if file.role != 'SAMPLE' %}QA/QC 預設納入紀錄{% elif is_nd %}未檢出，可依 MDL 對照選擇出具（目前僅為試算）{% elif r.concentration_class == 'BELOW_MDL' %}測定值低於 MDL，請審慎確認{% elif r.concentration_class == 'BELOW_QDL' %}測定值低於 QDL，請審慎確認{% elif r.concentration_class == 'LIMIT_PENDING' or not r.concentration_class %}限值不足或未完成判定{% else %}達 QDL{% endif %}">{% else %}<span aria-label="內標或擬似標準品不需選擇">—</span>{% endif %}</td><td>{{ '%02d'|format(visible.n) }}</td><td>{{ r.compound }}{% if file.role == 'SAMPLE' and r.role == 'TARGET' and r.report_note %}<div class="w785s-small">{{ r.report_note }}</div>{% endif %}</td><td title="{{ r.linked_chinese_name|default('', true) }}">{{ r.examno|default('待對照' if r.role == 'TARGET' else '—', true) }}</td><td>{{ r.role }}</td>
                     <td class="w785s-row-result">{{ r.record_rt|default(('%.3f'|format(r.rt_sec/60) if r.rt_sec is defined and r.rt_sec is not none else '—')) }}</td>
                     <td class="w785s-cell-state {{ 'w785s-state-ok' if rt_state == 'PASS' else ('w785s-state-bad' if rt_state == 'FAIL' else 'w785s-state-neutral') }}" title="原始代碼：{{ rt_state }}">{{ rt_state_labels.get(rt_state, rt_state) }}</td>
                     <td class="w785s-row-result">{{ file.factor }}</td><td class="w785s-row-result">{{ '%.0f'|format(r.area) if r.area is defined and r.area is not none else '—' }}</td><td class="w785s-row-result">{{ '%.3f'|format(r.record_rf) if r.record_rf is defined and r.record_rf is not none else '—' }}</td>
@@ -168,8 +203,9 @@
                   <tr><td colspan="14" class="w785s-small">本檔沒有可顯示的化合物結果。</td></tr>
                   {% endif %}
                   </tbody></table></div>
-                  {% if visible.n %}<div class="w785s-selection-actions" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:8px"><button type="button" class="w785s-trial-tool w785s-restore-default">恢復預設</button><label>異常勾選原因 <input class="w785s-input" name="reason" maxlength="240" placeholder="例如：人工確認"></label><button class="eacs-button eacs-button-primary" type="submit">保存出具選擇</button><span class="w785s-small">非預設勾選須填原因；全選及恢復預設僅變更本檔畫面，須保存才生效。不改寫試算或直接匯出</span></div>{% endif %}
+                  {% if visible.n and not history_read_only %}<div class="w785s-selection-actions" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:8px"><button type="button" class="w785s-trial-tool w785s-restore-default">恢復預設</button><label>異常勾選原因 <input class="w785s-input" name="reason" maxlength="240" placeholder="例如：人工確認"></label><button class="eacs-button eacs-button-primary" type="submit" {% if not history.report_plan %}disabled{% endif %}>保存出具選擇</button><span class="w785s-small">IS／SS 異常量測不可勾選；非預設勾選須填原因；全選只選範圍內可選項目；恢復預設只處理目前顯示項目，須保存才生效。不改寫試算或直接匯出</span></div>{% endif %}
                   </form>
+                  {% endif %}
                 </div>
               </details>
               {% endfor %}
@@ -185,24 +221,35 @@
 
 <script>
 (function(){
+  document.querySelectorAll('.w785-scope-toggle').forEach(function(button){
+    var version=button.closest('.w785s-version-body');
+    if(!version)return;
+    button.addEventListener('click',function(){
+      var filtered=version.classList.toggle('w785-scope-filtered');
+      button.setAttribute('aria-expanded',filtered?'false':'true');
+      button.textContent=filtered?'顯示管制範圍外項目':'僅顯示管制範圍內項目';
+    });
+  });
   document.querySelectorAll('.w785s-selection-form').forEach(function(form){
     var master=form.querySelector('.w785s-select-all');
-    var rows=Array.from(form.querySelectorAll('input[type="checkbox"][name="selected"]'));
+    var rows=Array.from(form.querySelectorAll('input[type="checkbox"][name="selected"]:not(:disabled)'));
+    var inScope=rows.filter(function(row){return row.dataset.inScope==='1';});
     var restore=form.querySelector('.w785s-restore-default');
     if(!master)return;
     function sync(){
-      var n=rows.filter(function(row){return row.checked;}).length;
-      master.disabled=rows.length===0;
-      master.checked=rows.length>0 && n===rows.length;
-      master.indeterminate=n>0 && n<rows.length;
+      var n=inScope.filter(function(row){return row.checked;}).length;
+      master.disabled=inScope.length===0;
+      master.checked=inScope.length>0 && n===inScope.length;
+      master.indeterminate=n>0 && n<inScope.length;
       if(restore)restore.disabled=rows.length===0;
     }
     master.addEventListener('change',function(){
-      rows.forEach(function(row){row.checked=master.checked;});sync();
+      inScope.forEach(function(row){row.checked=master.checked;});sync();
     });
     rows.forEach(function(row){row.addEventListener('change',sync);});
     if(restore)restore.addEventListener('click',function(){
-      rows.forEach(function(row){row.checked=row.dataset.defaultSelected==='1';});sync();
+      var filtered=form.closest('.w785-scope-filtered');
+      (filtered?inScope:rows).forEach(function(row){row.checked=row.dataset.defaultSelected==='1';});sync();
     });
     sync();
   });

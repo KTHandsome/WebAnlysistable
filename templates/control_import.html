@@ -437,6 +437,7 @@ label {
 
 </div>
 
+<div style="display:grid;gap:20px;min-width:0">
 <!-- ========================================
      儀器 Performance 年度管制 CSV 匯入
      ======================================== -->
@@ -604,6 +605,17 @@ label {
 
 </div>
 
+
+{% if w785_scope_allowed %}
+<div class="card" id="w785-report-scope">
+ <div class="card-title">W785 化合物出具範圍設定</div>
+ <p><a style="font-weight:700;color:#0f7165" href="{{ url_for('w785_report_scope_bp.editor') }}">開啟化合物出具範圍管理（直接編輯、差異預覽、正式發布）</a></p>
+ <form method="post" action="{{ url_for('w785_report_scope_bp.editor') }}" enctype="multipart/form-data">
+ <input type="hidden" name="csrf" value="{{ w785_scope_csrf }}">
+ <div class="form-row"><label for="scope_csv">出具範圍 CSV</label><input type="file" id="scope_csv" name="scope_csv" accept=".csv" required></div>
+ <div class="button-row"><button name="action" value="import">驗證 CSV／差異預覽</button></div></form>
+</div>{% endif %}
+</div>
 
 <!-- Stage 05H-MAP: shared VOC/SVOC compound configuration; no calculations changed. -->
 <div class="card" id="compound-map-import">

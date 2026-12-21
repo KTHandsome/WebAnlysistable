@@ -253,7 +253,7 @@
 <div class="w785-tab-panel" id="w785-overview" data-w785-panel="overview">
     <div class="w785-flow-note"><strong>目前開啟的檢量線：</strong>{{ w785_cal_label(selected) }}｜{{ selected.acquisition_mode }}<small class="w785-cal-meta">同一筆檢量線的計算與審核均在此畫面操作。</small></div>
     <section class="w785-card w785-anchor" id="w785-overview" aria-labelledby="w785-overview-heading">
-      <div class="w785-section-header"><h2 class="w785-section-title" id="w785-overview-heading">檢量線基本資料</h2><span class="w785-tag{% if current_status == 'APPROVED' %} w785-tag-approved{% endif %}">{{ state_label }}</span></div>
+      <div class="w785-section-header"><h2 class="w785-section-title" id="w785-overview-heading">檢量線基本資料</h2><span class="w785-tag{% if current_status == 'APPROVED' %} w785-tag-approved{% endif %}">{{ state_label }}{% if current_status=='APPROVED' and current_record.approval_scope %}（{{ current_record.approval_scope.eligible|length }}/62{% if not current_record.approval_scope.valid %} 待核對{% endif %}）{% endif %}</span></div>
       <dl class="w785-summary">
         <div class="w785-summary-item"><dt>儀器設備編號</dt><dd>{{ selected.instrument_id }}</dd></div>
         <div class="w785-summary-item"><dt>儀器型號</dt><dd>{{ selected.instrument_model }}</dd></div>
@@ -332,6 +332,9 @@
             <p class="w785-review-warning">核定前需排除 {{ s.review_readiness.count }} 項未符合條件：</p>
             <ul>{% for issue in s.review_readiness.issues %}<li class="w785-small">{{ issue }}</li>{% endfor %}</ul>
           {% elif s.review_readiness %}<p class="w785-status-good">品質檢查項目未發現阻擋條件；仍須審核人確認來源與紀錄。</p>{% endif %}
+          {% if s.review_readiness %}<p>預計可核定 TARGET：{{ s.review_readiness.eligible|length }} / 62</p>
+          {% if s.review_readiness.excluded %}<table class="w785-table"><tr><th>不可核定化合物</th><th>原因</th></tr>{% for name,reasons in s.review_readiness.excluded.items() %}<tr><td>{{ name }}</td><td>{{ reasons|join('；') }}</td></tr>{% endfor %}</table>{% endif %}{% endif %}
+          {% if s.approval_scope %}<p>核定範圍：{{ s.approval_scope.eligible|length }} / 62{% if not s.approval_scope.valid %}（證據待核對）{% elif s.approval_scope.legacy %}（歷史全項核定）{% endif %}{% if s.status!='APPROVED' %}｜歷史核定範圍，目前暫停或已撤銷{% endif %}</p>{% if s.approval_scope.excluded %}<div class="w785-scroll"><table class="w785-table"><tr><th>未核定化合物</th><th>核定時判定原因</th></tr>{% for name in s.approval_scope.excluded %}<tr><td>{{ name }}</td><td>{{ s.approval_scope.excluded_reasons.get(name,[])|join('；') or '核定證據待核對' }}</td></tr>{% endfor %}</table></div>{% endif %}{% endif %}
           {% if s.status == 'CALCULATED_UNAPPROVED' and s.created_by == current_actor %}
           <form method="post" action="{{ url_for('w785_calibration_bp.review_calibration_version',calibration_id=selected.calibration_id,snapshot_id=s.snapshot_id) }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="expected_sha256" value="{{ s.input_sha256 }}"><input type="hidden" name="action" value="SUBMIT">
@@ -340,7 +343,7 @@
           {% elif s.status == 'UNDER_REVIEW' and reviewer_allowed and s.created_by != current_actor %}
           <form method="post" action="{{ url_for('w785_calibration_bp.review_calibration_version',calibration_id=selected.calibration_id,snapshot_id=s.snapshot_id) }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="expected_sha256" value="{{ s.input_sha256 }}"><input type="hidden" name="action" value="APPROVE">
-            <button class="eacs-button eacs-button-primary" type="submit" onclick="return confirm('核定此檢量線計算版本？核定後不可作廢或修改。')">核定檢量線</button>
+            <button class="eacs-button eacs-button-primary" type="submit" {% if not s.review_readiness.ready %}disabled{% endif %} onclick="return confirm('核定此檢量線的符合化合物範圍？不符合項目不得正式使用。')">核定符合項目</button>
           </form>
           <form method="post" action="{{ url_for('w785_calibration_bp.review_calibration_version',calibration_id=selected.calibration_id,snapshot_id=s.snapshot_id) }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="expected_sha256" value="{{ s.input_sha256 }}"><input type="hidden" name="action" value="REJECT">
@@ -386,7 +389,7 @@
      <section class="w785-card"><h2 class="w785-section-title">送審／核定／退回歷程</h2>
        <p class="w785-muted">每筆審核事件保留操作人員、時間及審核原因。</p>
        <div class="w785-scroll"><table class="w785-table"><thead><tr><th>操作時間</th><th>紀錄</th><th>動作</th><th>審核人</th><th>原因</th></tr></thead><tbody>
-       {% for ev in review_events %}<tr><td>{{ local_minute(ev.created_at) }}</td><td class="w785-hash">{{ ev.snapshot_id[:8] }}</td><td>{{ {'SUBMIT':'送審','APPROVE':'核定','REJECT':'退回','REVOKE_REQUEST':'申請撤銷核定','REVOKE_APPROVE':'同意撤銷核定','REVOKE_REJECT':'駁回撤銷申請'}.get(ev.event,ev.event) }}</td><td>{{ ev.actor_name }}（{{ ev.actor_id }}）</td><td>{{ ev.reason or '—' }}</td></tr>
+       {% for ev in review_events %}<tr><td>{{ local_minute(ev.created_at) }}</td><td class="w785-hash">{{ ev.snapshot_id[:8] }}</td><td>{{ {'SUBMIT':'送審','APPROVE':'核定','REJECT':'退回','REVOKE_REQUEST':'申請撤銷核定','REVOKE_APPROVE':'同意撤銷核定','REVOKE_REJECT':'駁回撤銷申請'}.get(ev.event,ev.event) }}</td><td>{{ ev.actor_name }}（{{ ev.actor_id }}）</td><td>{{ '核定範圍已保存（SHA-256 綁定）' if ev.event=='APPROVE' and ev.reason and ev.reason.startswith('SCOPE05H2:') else (ev.reason or '—') }}</td></tr>
        {% else %}<tr><td colspan="5">尚無審核歷程。</td></tr>{% endfor %}
        </tbody></table></div>
      </section>

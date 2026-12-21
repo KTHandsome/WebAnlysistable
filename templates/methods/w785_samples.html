@@ -292,7 +292,7 @@ document.querySelectorAll('[data-w785-utc]').forEach(function(el) {
       // Read only the small textual report header; never upload it to third-party services.
       f.slice(0,2048).text().then(text=>{
         const m=text.match(/^Sample ID:\s*;([^\r\n]+)/im);if(!m)return;
-        const id=m[1].trim();const factor=id.match(/\*(\d+(?:\.\d+)?)(?:MSD|DUP|MS)?$/i);
+        const id=m[1].trim();if(/^BFB|BFB$/i.test(id)){input.value='1';input.readOnly=true;tdNote.textContent='Sample ID：'+id+'；BFB 查核，固定 1 倍';return;}const factor=id.match(/\*(\d+(?:\.\d+)?)(?:MSD|DUP|MS)?$/i);
         if(factor && input.dataset.index===String(i)){input.value=factor[1];tdNote.textContent='Sample ID：'+id;}
         else{tdNote.textContent='Sample ID：'+id+'；請確認倍數';}
       }).catch(()=>{});

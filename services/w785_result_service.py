@@ -71,6 +71,9 @@ def _snapshot(calibration_id, snapshot_id):
         snapshot=json.loads(raw.decode('utf-8'))
         snapshot['_source_snapshot_sha256']=row['INPUT_SHA256']
         snapshot['_source_review_status']=row['STATUS']
+        if row['STATUS']=='APPROVED':
+            from services.w785_calibration_review_service import read_scope_in_session
+            snapshot['_source_approval_scope']=read_scope_in_session(db,calibration_id,snapshot_id,row['INPUT_SHA256'],snapshot)
         return snapshot
     finally:
         db.close()
@@ -103,12 +106,10 @@ def calculate_batch(batch, snapshot, snapshot_id, control_csv=None, compound_csv
     ss_conc = _finite_positive(snapshot.get('ss_concentration_ug_l'), '擬似標準品濃度')
     ismin = _method_float(method, 'W785_IS_AREA_CAL_MIN_PCT')
     ismax = _method_float(method, 'W785_IS_AREA_CAL_MAX_PCT')
-    ccvmin = _method_float(method, 'W785_IS_AREA_CCV_MIN_PCT')
-    ccvmax = _method_float(method, 'W785_IS_AREA_CCV_MAX_PCT')
     ssmin = _method_float(method, 'W785_SS_RECOVERY_MIN_PCT')
     ssmax = _method_float(method, 'W785_SS_RECOVERY_MAX_PCT')
     ccv_error_limit = _finite_positive(method.get('W785_CCV_ERROR_MAX_PCT'), 'CCV 相對誤差上限')
-    if not (ismin <= ismax and ccvmin <= ccvmax and ssmin <= ssmax):
+    if not (ismin <= ismax and ssmin <= ssmax):
         raise W785ResultError('方法管制上下限設定錯誤。')
     by_compound = {}
     for d in details:
@@ -135,7 +136,22 @@ def calculate_batch(batch, snapshot, snapshot_id, control_csv=None, compound_csv
     # Compare CCV area only when earlier or equal to the sample acquisition time;
     # Stage04 capture time is an unnormalized string, so CCV ordering remains
     # deliberately unassessed instead of lexicographic time comparisons.
+    from services.w785_bfb_coverage_service import legacy_bfb
+    if any(legacy_bfb(f) for f in files):
+        raise W785ResultError('舊版批次含未正確分類的 BFB；原始紀錄保留，請另建批次重新匯入。')
     for f in files:
+        if f['role'] == 'BFB':
+            factor = _finite_positive(f['dilution_factor'], 'BFB 稀釋倍數')
+            if factor != 1:
+                raise W785ResultError('獨立 BFB 倍數須為 1。')
+            outputs.append(dict(file_id=f['file_id'], filename=f['filename'],
+                source_sample_id=f['source_sample_id'], base_sample_id=f['base_sample_id'],
+                role='BFB', factor=factor, peak_count=len(f['peaks']),
+                is_area=None, is_area_cal_percent=None, is_area_cal_pass=None,
+                is_area_ccv_percent=None, is_area_ccv_pass=None,
+                is_ccv_note='獨立 BFB 不適用一般定量及內標判定。',
+                check_error_limit_pct=None, blank_mdl_status=None, results=[]))
+            continue
         peaks = {}
         for p in f['peaks']:
             k = _key(p['compound'])

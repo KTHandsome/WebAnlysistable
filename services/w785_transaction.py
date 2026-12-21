@@ -96,6 +96,14 @@ def lock_write(db, calibration_id=None, batch_id=None, result_id=None, actor=Non
         raise W785TransactionError('找不到檢量線。')
     if batch_id and batch_row(batch_id)['CALIBRATION_ID'] != calibration_id:
         raise W785TransactionError('批次已變更，請重新整理。')
-    if result_id and result_row()['BATCH_ID'] != batch_id:
-        raise W785TransactionError('試算已變更，請重新整理。')
+    if result_id:
+        bound=result_row()
+        if bound['BATCH_ID'] != batch_id:
+            raise W785TransactionError('試算已變更，請重新整理。')
+        latest=db.execute(select(result_table.c.RESULT_ID,result_table.c.CREATED_AT).where(
+            result_table.c.BATCH_ID==batch_id,
+            result_table.c.CREATED_BY==bound['CREATED_BY']).order_by(
+            result_table.c.CREATED_AT.desc()).limit(2)).all()
+        if not latest or str(latest[0][0])!=str(result_id) or (len(latest)>1 and latest[0][1]<=latest[1][1]):
+            raise W785TransactionError('歷史計算紀錄或版本順序待核對，請重新整理至目前紀錄。')
     return calibration_id

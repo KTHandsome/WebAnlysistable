@@ -352,6 +352,8 @@ app.register_blueprint(analysis_record_bp)
 
 app.register_blueprint(control_import_bp)
 app.register_blueprint(compound_map_import_bp)
+from routes.w785_report_scope_routes import bp as w785_report_scope_bp
+app.register_blueprint(w785_report_scope_bp)
 
 app.register_blueprint(method_settings_import_bp)
 

@@ -169,7 +169,7 @@ def detail(calibration_id):
     except W785Error:
         abort(404)
     assert_same_instrument(item, context)
-    from services.w785_calibration_review_service import list_review_events, review_readiness
+    from services.w785_calibration_review_service import list_review_events, review_readiness, stored_scope
     entries = list_snapshots(calibration_id)
     # Read-only mapping info; the published CSV is the only RF point authority.
     mapping = load_mapping(os.path.join(current_app.root_path, 'data', 'Phyon_W785_Compound_Map.csv'))
@@ -178,6 +178,7 @@ def detail(calibration_id):
     for entry in entries:
         entry['review_readiness'] = (review_readiness(calibration_id, entry['snapshot_id'])
             if entry['status'] in ('CALCULATED_UNAPPROVED', 'UNDER_REVIEW') else None)
+        entry['approval_scope'] = stored_scope(entry['result'], entry['input_sha256'], [e for e in review_events if e['snapshot_id']==entry['snapshot_id']]) if entry['status'] in ('APPROVED','REVOCATION_PENDING','REVOKED') else None
         requests = [e for e in review_events if e['snapshot_id'] == entry['snapshot_id'] and e['event'] == 'REVOKE_REQUEST']
         entry['revocation_requested_by'] = requests[0]['actor_id'] if requests else None
     actor = get_current_user() or {}
@@ -331,6 +332,13 @@ def samples_calculation_detail(batch_id):
     return _samples_detail_view(batch_id, True)
 
 
+def _current_sample_result(histories, result_id):
+    """One current record. Ambiguous timestamps are read-only."""
+    return bool(histories and str(histories[0]['result_id'])==str(result_id)
+                and histories[0].get('status')=='SAMPLE_CALCULATED_UNAPPROVED'
+                and (len(histories)==1 or histories[0]['created_at']>histories[1]['created_at']))
+
+
 def _samples_detail_view(batch_id, calculation_page):
     from services.w785_sample_service import W785SampleError, get_batch
     context = selected_context()
@@ -354,14 +362,30 @@ def _samples_detail_view(batch_id, calculation_page):
             csrf_token=_csrf(), active_page='analysis_method')
     from services.w785_result_service import list_calibration_snapshots, list_results
     trial_options = list_calibration_snapshots(batch['calibration_id'])
-    trial_history = list_results(batch_id, str(user_id))
+    # list_results returns newest first; only project the current trial on 2-3.
+    # All historical rows remain unchanged and accessible to audit workflows.
+    histories = list_results(batch_id, str(user_id))
+    requested=request.args.get('result_id')
+    trial_history=[h for h in histories if str(h['result_id'])==requested] if requested else histories[:1]
+    if requested and not trial_history: abort(404)
+    history_read_only=bool(trial_history and not _current_sample_result(histories,trial_history[0]['result_id']))
     from services.w785_report_selection import compound_key, default_selected, get_saved
+    from services.w785_report_recommendation import project, display_summary
+    from services.w785_result_service import _semantic_hash
     saved = get_saved(trial_history, str(user_id))
     from services.w785_result_display_preference import get_preferences, W785DisplayPreferenceError
     # A display preference never changes the immutable scientific snapshot.
     display_preferences = get_preferences([str(h['result_id']) for h in trial_history], str(user_id))
     from services.w785_sample_record_view import decorate_history
     for history in trial_history:
+        try:
+            if _semantic_hash(history['result'])!=history['input_sha256']:
+                raise ValueError('試算快照雜湊不符。')
+            plan=project(current_app.root_path,batch,history['result_id'],history['result'],saved)
+            history['report_plan']=plan
+        except (ValueError,KeyError,TypeError,OSError) as exc:
+            plan=None
+            history['report_plan_error']=str(exc)
         try:
             decorate_history(history, batch)
         except (ValueError, KeyError, TypeError) as exc:
@@ -370,15 +394,19 @@ def _samples_detail_view(batch_id, calculation_page):
             file['nd_dilute_mdl'] = display_preferences.get((str(history['result_id']), str(file['file_id'])), False)
             for row in file.get('results') or []:
                 row['report_selection_key'] = compound_key(row)
-                row['report_default_selected'] = default_selected(file, row)
-                row['report_selected'] = saved.get((str(history['result_id']), str(file['file_id']),
-                    row['report_selection_key']), row['report_default_selected'])
+                key=(str(history['result_id']),str(file['file_id']),row['report_selection_key'])
+                row['report_default_selected'] = plan['defaults'][key] if plan else False
+                row['report_selected'] = plan['effective'][key] if plan else saved.get(key,False)
+                row['report_note'] = plan['notes'][key] if plan else '出具範圍待核對'
+                row['report_scope_required'] = bool(plan and row.get('compound') in plan['required'])
+                row['report_blocked'] = bool(plan and key in plan['blocked'])
+        history['report_summary'] = display_summary(history['result'], plan)
         from services.w785_sequence_service import calculation_view
         history['sequence_view'] = calculation_view(history['result'], batch['sequence'])
     return render_template('methods/w785_samples.html', instrument=context,
         calibrations=[calibration], batches=[], batch=batch, selected_calibration_id=None,
         calculation_page=True, local_minute=_w785_local_minute,
-        trial_options=trial_options, trial_history=trial_history,
+        trial_options=trial_options, trial_history=trial_history, histories=histories, history_read_only=history_read_only,
         csrf_token=_csrf(), active_page='analysis_method')
 
 
@@ -477,8 +505,20 @@ def samples_calculate(batch_id):
             control_csv=os.path.join(current_app.root_path, 'data', 'Phyon_Control_' + year + '.csv') if year.isdigit() and len(year) == 4 else None,
             compound_csv=os.path.join(current_app.root_path, 'data', 'Phyon_W785_Compound_Map.csv'),
             ctrl_year=year, category=category)
+        from services.w785_qaqc_inventory import capture_spike_default
+        try:
+            result['ms_spike_default']=capture_spike_default(os.path.join(current_app.root_path,'data'))
+        except (OSError, ValueError, UnicodeError) as exc:
+            raise W785ResultError('MS／MSD 方法預設添加量無法核對：'+str(exc))
         ident, created = save_result(batch_id, snapshot_id, result, user_id)
-        flash('樣品試算快照已儲存（未核定）。' if created else '此批次與檢量線的計算內容未變，沿用既有試算版本（未新增）。', 'success')
+        if created:
+            flash('樣品試算快照已儲存（未核定）。','success')
+        else:
+            from services.w785_result_service import list_results
+            if _current_sample_result(list_results(batch_id,user_id),ident):
+                flash('計算內容未變，沿用現行紀錄（未新增）。','success')
+            else:
+                flash('計算內容與歷史紀錄相同，未新增或切換現行紀錄；請核對計算條件。','warning')
     except (W785ResultError, ValueError) as exc:
         flash('試算未完成：' + str(exc), 'warning')
     return redirect(url_for('w785_calibration_bp.samples_calculation_detail', batch_id=batch_id))
@@ -510,9 +550,10 @@ def samples_delete(batch_id):
 @login_required
 def samples_report_select(batch_id):
     from services.w785_sample_service import get_batch, W785SampleError
-    from services.w785_result_service import result_table
+    from services.w785_result_service import result_table, _semantic_hash, list_results
+    from services.w785_transaction import W785TransactionError
     from services.w785_report_selection import (compound_key, default_selected,
-        update_selection, W785SelectionError)
+        update_selection, W785SelectionError, get_saved)
     from database import SessionLocal
     from sqlalchemy import select, and_
     import json
@@ -523,7 +564,7 @@ def samples_report_select(batch_id):
     if not user_id:
         abort(403)
     try:
-        get_batch(batch_id, context['instrument_id'], user_id)
+        batch=get_batch(batch_id, context['instrument_id'], user_id)
     except W785SampleError:
         abort(404)
     result_id=str(request.form.get('result_id') or '').strip()
@@ -532,20 +573,34 @@ def samples_report_select(batch_id):
     selected=set(request.form.getlist('selected'))
     if not result_id or not file_id or not visible or not selected.issubset(visible):
         abort(400)
+    if not _current_sample_result(list_results(batch_id,user_id),result_id): abort(409)
     db=SessionLocal()
     try:
-        row=db.execute(select(result_table.c.PAYLOAD).where(and_(
+        row=db.execute(select(result_table.c.PAYLOAD,result_table.c.INPUT_SHA256).where(and_(
             result_table.c.RESULT_ID==result_id,
             result_table.c.BATCH_ID==batch_id,
             result_table.c.CREATED_BY==user_id))).first()
         if row is None:
             abort(404)
         snapshot=json.loads(bytes(row[0]).decode('utf-8'))
+        if _semantic_hash(snapshot)!=row[1]: abort(409)
     finally:
         db.close()
     file=next((f for f in snapshot.get('files') or [] if str(f.get('file_id'))==file_id),None)
     if file is None:
         abort(404)
+    from services.w785_bfb_coverage_service import legacy_bfb
+    if file.get('role') == 'BFB' or legacy_bfb(file):
+        abort(403)
+    from services.w785_report_recommendation import project
+    try:
+        plan=project(current_app.root_path,batch,result_id,snapshot,get_saved([{'result_id':result_id}],user_id))
+    except (ValueError,KeyError,TypeError,OSError) as exc:
+        flash('出具範圍待核對：'+str(exc),'warning')
+        return redirect(url_for('w785_calibration_bp.samples_calculation_detail',batch_id=batch_id))
+    if request.form.get('report_plan_token')!=plan['token']:
+        flash('出具範圍或選擇已變更，請重新確認。','warning')
+        return redirect(url_for('w785_calibration_bp.samples_calculation_detail',batch_id=batch_id))
     verified=[]
     for detail in file.get('results') or []:
         # Only TARGET has a report-selection checkbox. Include all TARGET rows,
@@ -554,13 +609,16 @@ def samples_report_select(batch_id):
         if str(detail.get('role') or '').strip().upper() != 'TARGET':
             continue
         key=compound_key(detail)
-        verified.append((key, detail.get('examno'), default_selected(file,detail)))
+        verified.append((key, detail.get('examno'), plan['effective'][(result_id,file_id,key)]))
     if visible != {entry[0] for entry in verified}:
         abort(400)
+    if any((result_id,file_id,k) in plan['blocked'] for k in selected):
+        flash('IS／SS 不符合或待核對，禁止選擇該量測出具。','warning')
+        return redirect(url_for('w785_calibration_bp.samples_calculation_detail',batch_id=batch_id))
     try:
         changed=update_selection(result_id,file_id,user_id,verified,selected,
-                                 request.form.get('reason'))
-    except W785SelectionError as exc:
+                                 request.form.get('reason'),recommendation=plan['defaults'],expected_saved={k:v for k,v in plan['saved'].items() if k[0]==result_id})
+    except (W785SelectionError,W785TransactionError) as exc:
         flash('選擇未保存：'+str(exc),'warning')
     else:
         flash('出具選擇已保存（修改 '+str(changed)+' 項）；不代表品質核定。','success')
@@ -595,7 +653,8 @@ def void_calculation_version(calibration_id, snapshot_id):
 @login_required
 def samples_display_preference(batch_id):
     from services.w785_sample_service import get_batch, W785SampleError
-    from services.w785_result_service import result_table
+    from services.w785_result_service import result_table, list_results
+    from services.w785_transaction import W785TransactionError
     from services.w785_result_display_preference import save_preference, W785DisplayPreferenceError
     from database import SessionLocal
     from sqlalchemy import select, and_
@@ -615,6 +674,7 @@ def samples_display_preference(batch_id):
     requested = request.form.get('nd_dilute_mdl')
     if requested not in ('0', '1') or not result_id or not file_id:
         abort(400)
+    if not _current_sample_result(list_results(batch_id,user_id),result_id): abort(409)
     db = SessionLocal()
     try:
         row = db.execute(select(result_table.c.PAYLOAD).where(and_(
@@ -638,7 +698,7 @@ def samples_display_preference(batch_id):
     try:
         changed = save_preference(result_id, file_id, user_id, requested == '1')
         flash('未檢出 MDL 稀釋換算偏好已保存（不改動計算快照）。' if changed else '顯示偏好未改變。', 'success')
-    except W785DisplayPreferenceError as exc:
+    except (W785DisplayPreferenceError,W785TransactionError) as exc:
         flash(str(exc), 'warning')
     return redirect(url_for('w785_calibration_bp.samples_calculation_detail', batch_id=batch_id) + '#w785s-trial')
 
@@ -747,6 +807,7 @@ def samples_quality_detail(batch_id, print_view=False):
     history = next((h for h in histories if str(h['result_id']) == requested), None) if requested else (histories[0] if histories else None)
     if requested and history is None:
         abort(404)
+    history_read_only=bool(history and not _current_sample_result(histories,history['result_id']))
     source = None
     if history:
         result = history['result']
@@ -762,10 +823,32 @@ def samples_quality_detail(batch_id, print_view=False):
                     source = json.loads(raw.decode('utf-8'))
         finally:
             db.close()
-    view = quality_view(batch, history['result'] if history else {}, source)
+    if history:
+        from services.w785_result_service import _semantic_hash
+        if (_semantic_hash(history['result']) != history['input_sha256'] or
+                history['result'].get('batch_id') != batch_id or
+                history['result'].get('calibration_id') != batch['calibration_id'] or
+                history['result'].get('instrument_id') != context['instrument_id']):
+            source=None
+    plan=None
+    if history and source:
+        from services.w785_report_selection import get_saved
+        from services.w785_report_recommendation import project
+        from sqlalchemy.exc import SQLAlchemyError
+        try:
+            plan=project(current_app.root_path,batch,history['result_id'],history['result'],get_saved([history],user_id))
+        except (SQLAlchemyError,ValueError,KeyError,TypeError,OSError):
+            plan=None
+    view = quality_view(batch, history['result'] if history else {}, source, plan)
     from services.w785_bfb_service import read_checks
+    from services.w785_bfb_coverage_service import eligible_role, coverage, legacy_bfb
     from database import DATABASE_TYPE
+    mode = calibration.get('acquisition_mode', 'UNKNOWN')
     bfb = read_checks(batch_id)
+    bfb_view = coverage(batch, mode, bfb)
+    bfb_ids = {str(f['file_id']) for f in batch['files'] if eligible_role(mode, f['role'])}
+    primary_ids = [r['file_id'] for g in view['groups'] for r in g['rows']
+                   if not r['shared'] and r['raw_exists'] and r['file_id'] in bfb_ids]
     if print_view:
         from services.report_setting_service import load_report_setting
         from datetime import timedelta
@@ -784,6 +867,7 @@ def samples_quality_detail(batch_id, print_view=False):
                 effective_date = datetime.strptime(effective, '%Y/%m/%d').date()
             if effective_date > (datetime.utcnow()+timedelta(hours=8)).date():
                 raise ValueError('W785_QUALITY 文件尚未生效。')
+            if history_read_only: raise ValueError('歷史計算紀錄僅供查閱，不得列印現行作業紀錄。')
             if not history or not source:
                 raise ValueError('請選擇具有可核對檢量線快照的樣品試算版本。')
             if bfb is None:
@@ -803,14 +887,15 @@ def samples_quality_detail(batch_id, print_view=False):
                       'issue':css_string('發行日期：'+setting['ISSUE_DATE'])}
         label = str(calibration.get('calibrated_at') or '')[:10]+'｜'+str(calibration.get('acquisition_mode') or 'UNKNOWN')+'｜'+str(calibration.get('instrument_model') or '')
         return render_template('methods/w785_quality_print.html', error_message=None,
-            batch=batch, instrument=context, history=history, quality=view, bfb=bfb,
+            batch=batch, instrument=context, history=history, quality=view, bfb=bfb, bfb_ids=bfb_ids, bfb_view=bfb_view,
             report_setting=setting, header_css=header_css, calibration_label=label,
             local_minute=_w785_local_minute)
-    bfb_editable = (bfb is not None and DATABASE_TYPE in ('sqlite', 'firebird') and batch['status'] == 'RAW_CAPTURE_UNVERIFIED'
-                    and {r['file_id'] for g in view['groups'] for r in g['rows'] if not r['shared'] and r['raw_role']=='CCV'} == {str(f['file_id']) for f in batch['files'] if f['role']=='CCV'})
+    bfb_editable = (not history_read_only and bfb is not None and DATABASE_TYPE in ('sqlite', 'firebird') and batch['status'] == 'RAW_CAPTURE_UNVERIFIED'
+                    and bool(bfb_ids) and len(primary_ids)==len(bfb_ids) and set(primary_ids)==bfb_ids
+                    and not any(legacy_bfb(f) for f in batch['files']))
     return render_template('methods/w785_quality.html', instrument=context, batch=batch,
-        histories=histories, history=history, quality=view, nav_cal_id=batch['calibration_id'],
-        bfb=bfb, bfb_editable=bfb_editable, csrf_token=_csrf(),
+        histories=histories, history=history, history_read_only=history_read_only, quality=view, nav_cal_id=batch['calibration_id'],
+        bfb=bfb, bfb_editable=bfb_editable, bfb_ids=bfb_ids, bfb_view=bfb_view, csrf_token=_csrf(),
         local_minute=_w785_local_minute, active_page='analysis_method')
 
 
@@ -831,8 +916,10 @@ def samples_bfb_save(batch_id):
     except (W785SampleError, W785Error):
         abort(404)
     result_id = request.form.get('result_id') or ''
-    if result_id and not any(str(h['result_id']) == result_id for h in list_results(batch_id,user_id)):
-        abort(404)
+    histories=list_results(batch_id,user_id)
+    # BFB is batch-level, and may be saved before any sample calculation exists.
+    if (histories or result_id) and not _current_sample_result(histories,result_id):
+        abort(409)
     ids = request.form.getlist('file_id')
     if len(ids) != len(set(ids)): abort(400)
     submitted = {}
@@ -843,7 +930,7 @@ def samples_bfb_save(batch_id):
         submitted[ident]=(values[0],revisions[0])
     try:
         n=save_checks(batch_id,context['instrument_id'],user_id,submitted,request.form.get('reason'))
-        flash('BFB 確認已保存（異動 %d 筆）；非自動時間驗證。' % n,'success')
+        flash('BFB 確認已保存（異動 %d 筆）；涵蓋結果依已保存確認重新評估。' % n,'success')
     except BFBError as exc:
         flash(str(exc),'warning')
     return redirect(url_for('w785_calibration_bp.samples_quality_detail',batch_id=batch_id,**({'result_id':result_id} if result_id else {})))
@@ -905,7 +992,9 @@ def calibration_print(calibration_id, snapshot_id, kind):
     def css_string(value):
         return '"'+''.join('\\%06x'%ord(c) for c in str(value))+'"'
     header_css={'company':css_string(setting['COMPANY_NAME']),'document':css_string(setting['DOC_NO']+' 版次：'+setting['REVISION']),'issue':css_string('發行日期：'+setting['ISSUE_DATE'])}
-    return render_template('methods/w785_calibration_print.html',kind=kind,selected=item,snapshot=snapshot,result=result,report_setting=setting,header_css=header_css,local_minute=_w785_local_minute)
+    from services.w785_calibration_review_service import read_approved_scope
+    scope = read_approved_scope(calibration_id,snapshot_id,digest,result) if snapshot['status'] in ('APPROVED','REVOCATION_PENDING','REVOKED') else None
+    return render_template('methods/w785_calibration_print.html',approval_scope=scope,kind=kind,selected=item,snapshot=snapshot,result=result,report_setting=setting,header_css=header_css,local_minute=_w785_local_minute)
 
 
 @w785_calibration_bp.route('/analysis/w785/samples/<batch_id>/calculation/<result_id>/<file_id>/print', methods=['GET'])
@@ -928,8 +1017,12 @@ def sample_record_print(batch_id, result_id, file_id):
     except (W785SampleError, W785Error):
         abort(404)
     assert_same_instrument(calibration, context)
-    history = next((h for h in list_results(batch_id,user_id) if str(h['result_id'])==result_id),None)
+    histories=list_results(batch_id,user_id)
+    history=next((h for h in histories if str(h['result_id'])==result_id),None)
     if not history: abort(404)
+    if not _current_sample_result(histories,result_id):
+        if request.args.get('check')=='1': return {'ok':False,'message':'歷史計算紀錄僅供查閱。'},422
+        abort(409)
     try:
         if history['status'] != 'SAMPLE_CALCULATED_UNAPPROVED' or history['input_sha256'] != request.args.get('sha'):
             raise ValueError('試算版本已變更，請重新整理。')
@@ -939,6 +1032,9 @@ def sample_record_print(batch_id, result_id, file_id):
         subgroup = next((g for g in view['groups'] if any(str(f['file_id'])==file_id for f in g['files'])),None)
         if not subgroup: abort(404)
         file = next(f for f in subgroup['files'] if str(f['file_id'])==file_id)
+        from services.w785_bfb_coverage_service import legacy_bfb
+        if file.get('role') == 'BFB' or legacy_bfb(file):
+            raise ValueError('BFB 僅供質譜查核，不適用一般定量紀錄。')
         if sum(r['role']=='IS' and r['compound'].casefold()=='fluorobenzene' for r in file['results']) != 1:
             raise ValueError('缺少唯一 Fluorobenzene 內標紀錄。')
         file['nd_dilute_mdl'] = get_preferences([result_id],user_id).get((result_id,file_id),False)
@@ -967,7 +1063,7 @@ def samples_qaqc_index():
     actor=get_current_user() or {}
     user_id=str(actor.get('user_id') or actor.get('employee_id') or '').strip()
     if not user_id: abort(403)
-    return render_template('methods/w785_qaqc.html',instrument=context,batch=None,batches=list_batches(context['instrument_id'],user_id),nav_cal_id=None,active_page='analysis_method')
+    return render_template('methods/w785_qaqc.html',instrument=context,batch=None,batches=list_batches(context['instrument_id'],user_id),review_queue=[],nav_cal_id=None,active_page='analysis_method')
 
 
 @w785_calibration_bp.route('/analysis/w785/samples/<batch_id>/qaqc', methods=['GET','POST'])
@@ -980,17 +1076,24 @@ def samples_qaqc_detail(batch_id):
     actor=get_current_user() or {}
     user_id=str(actor.get('user_id') or actor.get('employee_id') or '').strip()
     if not user_id: abort(403)
-    try:
-        batch=get_batch(batch_id,context['instrument_id'],user_id)
-        assert_same_instrument(get_calibration(batch['calibration_id']),context)
-    except (W785Error,W785SampleError): abort(404)
-    histories=list_results(batch_id,user_id)
     requested=request.form.get('result_id') if request.method=='POST' else request.args.get('result_id')
+    owner=user_id
+    try:
+        batch=get_batch(batch_id,context['instrument_id'],owner)
+    except W785SampleError: abort(404)
+    try:
+        calibration=get_calibration(batch['calibration_id'])
+        assert_same_instrument(calibration,context)
+    except W785Error: abort(404)
+    histories=list_results(batch_id,owner)
+    if owner!=user_id: histories=[h for h in histories if str(h['result_id'])==requested]
     if request.method=='POST':
         _check_csrf()
         if not requested: abort(400)
     history=next((h for h in histories if str(h['result_id'])==requested),None) if requested else (histories[0] if histories else None)
     if requested and not history: abort(404)
+    history_read_only=bool(history and not _current_sample_result(histories,history['result_id']))
+    if request.method=='POST' and history_read_only: abort(409)
     view=None; error=None
     if history:
         try:
@@ -1002,7 +1105,7 @@ def samples_qaqc_detail(batch_id):
             from services.w785_spike_settings import read_settings, save_setting
             from database import DATABASE_TYPE
             settings=read_settings(str(history['result_id']))
-            editable=(settings is not None and DATABASE_TYPE in ('sqlite', 'firebird') and batch['status']=='RAW_CAPTURE_UNVERIFIED' and history['status']=='SAMPLE_CALCULATED_UNAPPROVED')
+            editable=(not history_read_only and owner==user_id and settings is not None and DATABASE_TYPE in ('sqlite', 'firebird') and batch['status']=='RAW_CAPTURE_UNVERIFIED' and history['status']=='SAMPLE_CALCULATED_UNAPPROVED')
             view=inventory(batch,result,source,os.path.join(current_app.root_path,'data'),settings)
             view['spike_ready']=settings is not None
             view['spike_editable']=editable
@@ -1017,6 +1120,26 @@ def samples_qaqc_detail(batch_id):
                 return redirect(url_for('w785_calibration_bp.samples_qaqc_detail',batch_id=batch_id,result_id=history['result_id'])+'#spike-'+ms_id)
             from services.w785_ccv_screen import ccv_screen
             view['ccv']=ccv_screen(batch,result,source)
+            from services.w785_bfb_service import read_checks
+            from services.w785_bfb_coverage_service import coverage
+            mode=calibration.get('acquisition_mode','UNKNOWN')
+            if source.get('acquisition_mode') != mode:
+                mode='UNKNOWN'
+            view['bfb']=coverage(batch,mode,read_checks(batch_id))
+            from services.w785_rt_technical_service import projection
+            view['rt_technical']=projection(batch,result,source,calibration,view,history,os.path.join(current_app.root_path,'data'),user_id,can_review_analysis())
+            from services.w785_qaqc_gate_service import evaluate_gate
+            # Same persisted owner/result choices as 2-3; never trust browser inputs.
+            from services.w785_report_selection import get_saved
+            from sqlalchemy.exc import SQLAlchemyError
+            try:
+                from services.w785_report_recommendation import recommendations
+                view['report_selection']=recommendations(current_app.root_path,history['result_id'],result,source,
+                    view['rows'],get_saved([history],owner),view.get('digest'))
+            except (SQLAlchemyError, ValueError, OSError, KeyError, TypeError) as exc:
+                view['report_selection']=None
+                view['report_selection_error']=str(exc)
+            view['gate']=evaluate_gate(batch,result,source,calibration,view)
         except (ValueError,KeyError,TypeError,OSError) as exc:
             error=str(exc)
             if request.method=='POST':
@@ -1024,4 +1147,27 @@ def samples_qaqc_detail(batch_id):
                 return redirect(url_for('w785_calibration_bp.samples_qaqc_detail',batch_id=batch_id,result_id=history['result_id']))
             view=None
     if request.method=='POST': abort(400)
-    return render_template('methods/w785_qaqc.html',instrument=context,batch=batch,histories=histories,history=history,view=view,error=error,nav_cal_id=batch['calibration_id'],local_minute=_w785_local_minute,csrf_token=_csrf(),active_page='analysis_method')
+    return render_template('methods/w785_qaqc.html',instrument=context,batch=batch,histories=histories,history=history,history_read_only=history_read_only,view=view,error=error,rt_review_only=(owner!=user_id),nav_cal_id=batch['calibration_id'],local_minute=_w785_local_minute,csrf_token=_csrf(),active_page='analysis_method')
+
+
+@w785_calibration_bp.route('/analysis/w785/samples/<batch_id>/qaqc/rt-review',methods=['POST'])
+@login_required
+def samples_rt_review(batch_id):
+    from services.w785_rt_technical_service import transition, WRITE_ACTIONS
+    _check_csrf()
+    context=selected_context()
+    actor=get_current_user() or {}
+    user_id=str(actor.get('user_id') or actor.get('employee_id') or '').strip()
+    if not user_id: abort(403)
+    action=str(request.form.get('rt_action') or '').upper()
+    result_id=str(request.form.get('result_id') or '').strip()
+    if not result_id or action not in WRITE_ACTIONS: abort(400)
+    reviewer=can_review_analysis()
+    try:
+        count=transition(batch_id,result_id,context['instrument_id'],user_id,reviewer,action,
+            request.form.getlist('rt_item'),request.form.get('reason'),request.form.get('evidence_reference'),
+            request.form.getlist('rt_checks'),os.path.join(current_app.root_path,'data'))
+        flash(('已保存確認' if action=='CONFIRM' else '已撤銷確認')+'（'+str(count)+' 項）。','success')
+    except (ValueError,KeyError,TypeError,OSError) as exc:
+        flash('技術確認未完成：'+str(exc),'warning')
+    return redirect(url_for('w785_calibration_bp.samples_qaqc_detail',batch_id=batch_id,result_id=result_id)+'#rt-technical')

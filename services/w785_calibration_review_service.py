@@ -66,7 +66,7 @@ def _get_row(db, calibration_id, snapshot_id):
     return row
 
 
-def _evaluate(snapshot, calibration):
+def _evaluate_scope(snapshot, calibration):
     """Fail-closed review against published method/compound-map snapshot, not legacy hardcoded xylene field."""
     from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
     from flask import current_app, has_app_context
@@ -74,6 +74,7 @@ def _evaluate(snapshot, calibration):
 
     from services.w785_raw_revision_service import source_matches
     problems = []
+    excluded = {}
     if not source_matches(snapshot, calibration):
         problems.append("計算快照與目前原始資料不一致，請重新計算")
     if snapshot.get('status') != 'CALCULATED_UNAPPROVED' or snapshot.get('approval_enabled') is not False:
@@ -102,6 +103,8 @@ def _evaluate(snapshot, calibration):
         icv_max = float(method['W785_ICV_ERROR_MAX_PCT'])
         rt_tol = float(method['W785_RT_FIXED_TOLERANCE_MIN'])
         levels = [Decimal(v.strip()) for v in method['CALIBRATION_VALUES'].split('|')]
+        if not all(math.isfinite(v) and v>0 for v in (rsd_max,icv_max,rt_tol)) or rt_tol != 0.03:
+            raise ValueError('invalid limits')
         if len(levels) != 6 or any(not x.is_finite() or x <= 0 for x in levels):
             raise ValueError('wrong standard levels')
     except (KeyError, ValueError, TypeError, InvalidOperation):
@@ -136,13 +139,14 @@ def _evaluate(snapshot, calibration):
 
     if snapshot.get('mapping_review_pending_count', 1) != 0:
         problems.append('快照中仍有化合物主檔／內標對應未核定，需重新計算')
-    if snapshot.get('rf_or_icv_failure_count', 1) != 0:
-        problems.append('RF／ICV 有不符合項目')
 
     by_compound = {str(r.get('compound') or '').strip().casefold(): r for r in results}
-    if set(by_compound) != set(map_by_name):
+    if len(results)!=65 or len(by_compound)!=65 or len(map_rows)!=65 or set(by_compound) != set(map_by_name):
         problems.append('快照計算結果與化合物對照名稱不一致')
 
+    from collections import Counter
+    if Counter(r.get('role') for r in results) != {'TARGET':62,'IS':1,'SS':2}:
+        problems.append('TARGET／IS／SS 清單不完整')
     for r in results:
         name = str(r.get('compound') or '?')
         row = map_by_name.get(name.casefold())
@@ -182,19 +186,30 @@ def _evaluate(snapshot, calibration):
                     expected_conc = Decimal('5') if role in ('IS','SS') else levels[idx] * factor
                     if not math.isclose(float(point.get('nominal_ug_l', -1)), float(expected_conc), abs_tol=1e-9):
                         problems.append(name + '：STD' + str(idx+1) + ' 標準濃度不符')
+        def local_failure(message):
+            if role == 'TARGET':
+                excluded.setdefault(name, []).append(message)
+            else:
+                problems.append(name + '：' + message)
         if role != 'IS':
             if r.get('rf_point_count') != expected_n or sum(p.get('rf') is not None for p in points) != expected_n:
                 problems.append(name + '：有效 RF 點數不符合設定')
             rsd = r.get('rf_rsd_pct')
-            if rsd_max is None or rsd is None or not math.isfinite(float(rsd)) or float(rsd) >= rsd_max:
-                problems.append(name + '：RF RSD 不符合')
+            if rsd_max is None or rsd is None or not math.isfinite(float(rsd)) or float(rsd) >= rsd_max or r.get('rf_pass') is not True:
+                local_failure('RF RSD 不符合')
             q = r.get('icv') or {}
             err = q.get('relative_error_pct')
             if icv_max is None or err is None or not math.isfinite(float(err)) or abs(float(err)) > icv_max or q.get('pass') is not True:
-                problems.append(name + '：ICV 不符合')
+                local_failure('ICV 不符合')
         q = r.get('icv') or {}
+        if role == 'IS' and q.get('area_in_50_150') is not True:
+            problems.append(name + '：ICV 內標面積不符合')
+        if role != 'IS':
+            mean_rf = r.get('rf_mean')
+            if mean_rf is None or not math.isfinite(float(mean_rf)) or float(mean_rf)<=0:
+                local_failure('平均 RF 無效')
         if q.get('rt_in_fixed') is not True:
-            problems.append(name + '：ICV R.T. 不符合')
+            local_failure('ICV R.T. 不符合')
         bounds = r.get('rt_fixed_min') or []
         try:
             avg = float(r['rt_mean_min'])
@@ -202,7 +217,97 @@ def _evaluate(snapshot, calibration):
                 problems.append(name + '：R.T. 三位平均值／固定允差不一致')
         except (KeyError, TypeError, ValueError):
             problems.append(name + '：R.T. 平均值或上下限缺失')
-    return problems
+    targets = sorted(r['compound'] for r in results if r.get('role')=='TARGET')
+    eligible = [name for name in targets if name not in excluded] if not problems else []
+    if not eligible and not problems:
+        problems.append('無符合的 TARGET 可核定')
+    return dict(ready=not problems, count=len(problems), issues=problems,
+                targets=targets, eligible=eligible, excluded=excluded)
+
+
+def _evaluate(snapshot, calibration):
+    return _evaluate_scope(snapshot, calibration)['issues']
+
+
+# These reason masks persist exactly which existing scientific checks failed.
+SCOPE_REASONS = ('RF RSD 不符合','ICV 不符合','ICV R.T. 不符合','平均 RF 無效')
+
+
+def scope_token(scope):
+    # The APPROVE event already binds the evidence to the scientific SHA-256.
+    # Bit order is the exact sorted TARGET names in that immutable payload.
+    targets = scope['targets']
+    allowed = set(scope['eligible'])
+    excluded = scope['excluded']
+    if len(targets)!=62 or len(set(targets))!=62 or not scope['ready'] or not allowed or allowed | set(excluded) != set(targets) or allowed & set(excluded):
+        raise W785ReviewError('核定範圍無效')
+    mask = sum(1 << i for i, name in enumerate(targets) if name in allowed)
+    reasons = [sum(1 << i for i,name in enumerate(targets) if code in excluded.get(name,[])) for code in SCOPE_REASONS]
+    combined = 0
+    for value in reasons: combined |= value
+    if combined != ((1<<62)-1) ^ mask:
+        raise W785ReviewError('未核定範圍與原因不符')
+    return 'SCOPE05H2:' + ':'.join(format(v,'016x') for v in [mask]+reasons)
+
+
+def stored_scope(snapshot, digest, events):
+    targets = sorted(r['compound'] for r in snapshot.get('results',[]) if r.get('role')=='TARGET')
+    invalid = dict(eligible=[], excluded=targets, excluded_reasons={}, valid=False, legacy=False, event_id=None)
+    clean = {k:v for k,v in snapshot.items() if k not in ('_source_snapshot_sha256','_source_review_status','_source_approval_scope')}
+    try:
+        actual = hashlib.sha256(json.dumps(clean,ensure_ascii=False,sort_keys=True,separators=(',',':'),allow_nan=False).encode('utf-8')).hexdigest()
+    except (ValueError,TypeError):
+        return invalid
+    if actual != digest or len(targets)!=62 or len(set(targets))!=62:
+        return invalid
+    approvals = [e for e in events if e['event']=='APPROVE' and e['snapshot_sha256']==digest and e.get('from_status')=='UNDER_REVIEW' and e.get('to_status')=='APPROVED']
+    if not approvals:
+        return invalid
+    # Re-approval after a valid revocation can retain the same scientific hash.
+    approvals.sort(key=lambda e:e['created_at'], reverse=True)
+    if len(approvals)>1 and approvals[0]['created_at']==approvals[1]['created_at']:
+        return invalid
+    event = approvals[0]
+    reason = event['reason'] or ''
+    legacy = not reason
+    limit = (1<<62)-1
+    reasons = []
+    try:
+        if legacy:
+            # Historical all-target approval, not a new evaluation or authorization.
+            mask = limit
+        else:
+            parts = reason.split(':')
+            if len(parts)!=6 or parts[0]!='SCOPE05H2' or any(len(v)!=16 for v in parts[1:]):
+                raise ValueError('unknown scope')
+            mask,*reasons = [int(v,16) for v in parts[1:]]
+            combined=0
+            for value in reasons:
+                if not 0<=value<=limit: raise ValueError('invalid reason mask')
+                combined |= value
+            if combined != limit ^ mask: raise ValueError('reason mask mismatch')
+        if not 0 < mask <= limit: raise ValueError('invalid scope')
+    except (ValueError,TypeError):
+        return invalid
+    excluded = [n for i,n in enumerate(targets) if not mask & (1<<i)]
+    return dict(eligible=[n for i,n in enumerate(targets) if mask & (1<<i)],
+                excluded=excluded, excluded_reasons={n:[code for code,value in zip(SCOPE_REASONS,reasons) if value & (1<<i)] for i,n in enumerate(targets) if n in excluded},
+                valid=True,legacy=legacy,event_id=event['event_id'])
+
+
+def read_scope_in_session(db, calibration_id, snapshot_id, digest, snapshot):
+    # Historical evidence only. Callers must check current row status separately.
+    events = [{k.lower():v for k,v in row.items()} for row in db.execute(select(review_table).where(
+        review_table.c.CALIBRATION_ID==calibration_id,review_table.c.SNAPSHOT_ID==snapshot_id)).mappings()]
+    return stored_scope(snapshot,digest,events)
+
+
+def read_approved_scope(calibration_id, snapshot_id, digest, snapshot):
+    db = SessionLocal()
+    try:
+        return read_scope_in_session(db,calibration_id,snapshot_id,digest,snapshot)
+    finally:
+        db.close()
 
 
 def review_readiness(calibration_id, snapshot_id):
@@ -218,8 +323,7 @@ def review_readiness(calibration_id, snapshot_id):
         calibration = json.loads(bytes(cal['PAYLOAD']).decode('utf-8'))
         if hashlib.sha256(bytes(row['PAYLOAD'])).hexdigest() != row['INPUT_SHA256']:
             raise W785ReviewError('計算快照內容雜湊與資料庫不符；禁止審核。')
-        problems = _evaluate(p, calibration)
-        return {'ready': not problems, 'count': len(problems), 'issues': problems[:12]}
+        return _evaluate_scope(p, calibration)
     finally:
         db.close()
 
@@ -340,9 +444,11 @@ def transition(calibration_id, snapshot_id, action, user_id, user_name, reviewer
                 if already:
                     raise W785ReviewError('同一檢量線已有核定版本，不允許再次核定。')
                 cal_data = json.loads(bytes(cal['PAYLOAD']).decode('utf-8'))
-                failures = _evaluate(data, cal_data)
+                scope = _evaluate_scope(data, cal_data)
+                failures = scope['issues']
                 if failures:
                     raise W785ReviewError('無法核定：' + '；'.join(failures[:4]) + ('（另有更多不符合項目）' if len(failures)>4 else ''))
+                reason = scope_token(scope)
             changed = db.execute(calculation_table.update().where(and_(
                 calculation_table.c.CALIBRATION_ID == calibration_id,
                 calculation_table.c.SNAPSHOT_ID == snapshot_id,

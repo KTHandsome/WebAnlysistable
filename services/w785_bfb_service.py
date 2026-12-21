@@ -1,4 +1,4 @@
-"""Manual BFB confirmation tied to raw CCV, not an automated time validation."""
+"""Manual BFB confirmation tied to raw SCAN CCV/CCC or SIM BFB."""
 from datetime import datetime
 import uuid
 from sqlalchemy import Table, Column, String, DateTime, MetaData, select, inspect, text
@@ -50,12 +50,24 @@ def save_checks(batch_id, instrument_id, actor, submitted, reason):
             lock_write(db, batch_id=batch_id, actor=actor)
             if not ready(db):
                 raise BFBError('請先初始化 BFB 資料表。')
-            batch = db.execute(select(batch_table.c.BATCH_ID).where(batch_table.c.BATCH_ID==batch_id,batch_table.c.INSTRUMENT_ID==instrument_id,batch_table.c.CREATED_BY==actor,batch_table.c.STATUS=='RAW_CAPTURE_UNVERIFIED')).first()
+            batch = db.execute(select(batch_table.c.CALIBRATION_ID).where(batch_table.c.BATCH_ID==batch_id,batch_table.c.INSTRUMENT_ID==instrument_id,batch_table.c.CREATED_BY==actor,batch_table.c.STATUS=='RAW_CAPTURE_UNVERIFIED')).first()
             if not batch:
                 raise BFBError('批次不存在、無權限或非可編輯草稿。')
-            ids = {str(r[0]) for r in db.execute(select(file_table.c.FILE_ID).where(file_table.c.BATCH_ID==batch_id,file_table.c.INSTRUMENT_ID==instrument_id,file_table.c.ROLE=='CCV'))}
+            import json
+            from services.w785_calibration_service import calibration_table, acquisition_mode
+            from services.w785_bfb_coverage_service import eligible_role, legacy_bfb
+            cal = db.execute(select(calibration_table.c.PAYLOAD).where(
+                calibration_table.c.CALIBRATION_ID==batch[0],
+                calibration_table.c.INSTRUMENT_ID==instrument_id)).first()
+            mode = acquisition_mode({'payload': json.loads(bytes(cal[0]).decode('utf-8'))}) if cal else 'UNKNOWN'
+            records = [dict(file_id=str(f[0]), role=f[1], source_sample_id=f[2]) for f in db.execute(
+                select(file_table.c.FILE_ID,file_table.c.ROLE,file_table.c.SOURCE_SAMPLE_ID).where(
+                    file_table.c.BATCH_ID==batch_id,file_table.c.INSTRUMENT_ID==instrument_id))]
+            if any(legacy_bfb(f) for f in records):
+                raise BFBError('舊版 BFB 分類待核對，禁止修改確認結果。')
+            ids = {f['file_id'] for f in records if eligible_role(mode, f['role'])}
             if set(submitted)!=ids or not ids:
-                raise BFBError('CCV 清單不符，請重新整理。')
+                raise BFBError('BFB 查核清單或模式不符，請重新整理。')
             old = {str(r['FILE_ID']):r for r in db.execute(select(checks).where(checks.c.BATCH_ID==batch_id)).mappings()}
             changes=[]
             for ident,(value,revision) in submitted.items():

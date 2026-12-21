@@ -70,6 +70,9 @@ def parse_sample_identity(raw):
     if not raw or len(raw) > 150:
         raise W785SampleError('Agilent Sample ID 不可空白或過長。')
     up = raw.upper()
+    from services.w785_bfb_coverage_service import is_bfb_name
+    if is_bfb_name(raw):
+        return {'source_sample_id': raw, 'base_sample_id': up, 'role': 'BFB', 'source_factor': None}
     # Exact instrument check labels are NOT normal field samples.
     for role in ('CCV', 'CCC', 'ICV', 'QC', 'BK', 'CCBK', 'ICBK'):
         if re.fullmatch(role + r'[0-9]*', up):
@@ -138,6 +141,8 @@ def build_record(preview, user_factor):
     factor = normalize_factor(user_factor)
     identity = preview['identity']
     source_factor = identity['source_factor']
+    if identity['role'] == 'BFB' and factor != '1':
+        raise W785SampleError('獨立 BFB 不適用稀釋倍數，請設定為 1。')
     return {'filename': preview['filename'], 'source_sample_id': identity['source_sample_id'],
             'base_sample_id': identity['base_sample_id'], 'role': identity['role'],
             'dilution_factor': factor, 'source_factor': source_factor,
