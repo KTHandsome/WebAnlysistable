@@ -28,6 +28,7 @@
 
 .w785s-page #w785s-trial .w785-scope-filtered tr[data-scope-extra="1"]{display:none!important}
 .w785s-page .w785-summary-list{margin:12px 0}
+.w785s-page .w785-batch-detail-hint{display:inline-block;margin-left:12px;font-size:.75em;font-weight:400;color:#526971;vertical-align:baseline}
 .w785s-page .w785-summary-sample{border:1px solid #cddddd;border-radius:6px;margin:6px 0;padding:8px 10px;background:#fff}
 .w785s-page .w785-summary-sample>summary{cursor:pointer;font-weight:600;padding:3px}
 .w785s-page .w785-summary-table{width:100%;border-collapse:collapse;table-layout:auto}
@@ -40,7 +41,7 @@
 <section class="w785s-card" id="w785s-trial" style="margin-top:16px;background:#f8fbfc">
         <h2>樣品試算與計算結果</h2>
         <p class="w785s-help">本主批次使用同一檢量線快照；依分析子批次呈現全部量測，共用 CCV 僅參照原歸屬結果，尚不判定品管涵蓋。</p>
-        <div class="w785s-note">試算僅供驗證，不代表符合 W785 全部品管要求。保留每份檔案的全部化合物、稀釋倍數及計算結果；出具勾選及 ND 顯示設定僅供草稿，不回寫 LIMS。最近 CCV 時間配對及正式 QC／MS／DUP 判定尚未啟用。</div>
+        <div class="w785s-note">試算僅供驗證，不代表符合 W785 全部品管要求。保留每份檔案的全部化合物、稀釋倍數及計算結果；出具勾選及 MDL／QDL 顯示設定僅供草稿，不回寫 LIMS。最近 CCV 時間配對及正式 QC／MS／DUP 判定尚未啟用。</div>
         {% if history_read_only %}<p class="w785s-note">歷史計算紀錄僅供查閱，不得修改或列印現行作業紀錄。 <a href="{{ url_for('w785_calibration_bp.samples_calculation_detail',batch_id=batch.batch_id) }}">返回目前紀錄</a></p>{% elif trial_options %}
         <form method="post" action="{{ url_for('w785_calibration_bp.samples_calculate', batch_id=batch.batch_id) }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -103,9 +104,9 @@
              {% endif %}
              {% set diluted_samples = history.result.files|selectattr('role', 'equalto', 'SAMPLE')|list %}
              {% if diluted_samples and not history_read_only %}
-             <div class="w785s-pref-list" aria-label="個別樣品未檢出顯示設定">
+             <div class="w785s-pref-list" aria-label="個別樣品 MDL／QDL 顯示設定">
                <strong>稀釋樣品顯示設定（每份獨立）</strong>
-               <p class="w785s-small">預設不勾選：ND 以原始年度 MDL 顯示；勾選並保存後，ND 限值乘上該檔倍數。介於 MDL 與 QDL 的檢出值一律以實測值乘倍數，並以前置 &lt; 顯示。這裡只變更顯示，不改寫原始資料、試算結果或出具勾選。</p>
+               <p class="w785s-small">預設不勾選：MDL／QDL 以原始限值顯示；勾選並保存後，兩者限值皆乘上該檔稀釋倍數。低於 QDL 的檢出結果顯示「&lt;QDL=限值（換算後實測濃度）」。這裡只變更顯示，不改寫原始資料、試算結果或出具勾選。</p>
                {% for samplefile in diluted_samples %}
                {% if samplefile.factor|float > 1 %}
                <form method="post" action="{{ url_for('w785_calibration_bp.samples_display_preference', batch_id=batch.batch_id) }}" class="w785s-pref-form">
@@ -114,7 +115,7 @@
                  <input type="hidden" name="file_id" value="{{ samplefile.file_id }}">
                  <strong>{{ samplefile.source_sample_id }}</strong>
                  <span class="w785s-small">{{ samplefile.factor }} 倍</span>
-                 <label><input type="checkbox" class="w785s-pref-checkbox" {% if samplefile.nd_dilute_mdl %}checked{% endif %}> ND 限值乘稀釋倍數</label>
+                 <label><input type="checkbox" class="w785s-pref-checkbox" {% if samplefile.nd_dilute_mdl %}checked{% endif %}> MDL／QDL 限值乘稀釋倍數</label>
                  <input type="hidden" name="nd_dilute_mdl" value="{{ '1' if samplefile.nd_dilute_mdl else '0' }}">
                  <button type="submit" class="w785s-trial-tool">保存設定</button>
                </form>
@@ -124,7 +125,7 @@
              {% endif %}
               {% for subgroup in history.sequence_view.groups %}
               <section class="w785s-card" style="margin-top:12px">
-                <h3>{{ subgroup.name }}{% if subgroup.sample_count is not none %}｜正式樣品 {{ subgroup.sample_count }} / 10{% endif %}｜原始量測 {{ subgroup.files|length }} 份</h3>
+                <h3>{{ subgroup.name }}{% if subgroup.sample_count is not none %}｜正式樣品 {{ subgroup.sample_count }} / 10{% endif %}｜原始量測 {{ subgroup.files|length }} 份<span class="w785-batch-detail-hint">點擊樣品查看明細{% if not history_read_only and not history.record_error %}及列印{% endif %}</span></h3>
                 {% if subgroup.start is defined %}<p class="w785s-small">分析起迄：{{ subgroup.start }} ～ {{ subgroup.end }}（儀器當地時間）</p>{% endif %}
                 {% for ref in subgroup.shared %}<p class="w785s-small">共用 CCV：{{ ref.file.source_sample_id }}（{{ ref.file.filename }}）｜結果請查 {{ ref.owner }}，不重複計算或保存選擇。</p>{% endfor %}
               <div class="w785s-file-list">
@@ -162,7 +163,7 @@
                   } %}
                   {% set rt_state_labels = {'PASS':'符合', 'FAIL':'不符合',
                     'NOT_DETECTED':'未偵測', 'NOT_EVALUATED':'未評估'} %}
-                   <p class="w785s-result-legend">原始資料保留全部 TARGET、IS 與 SS 明細。Area=0 且屬有效未檢出狀態時，BK／ICBK／CCBK 的樣品濃度與結果狀態顯示「&lt;2MDL」（須具有效年度 MDL 對照）；一般樣品及 DUP 顯示「&lt;ND=MDL值」及「MDL=MDL值」，以 mg/L 顯示，一般樣品未檢出預設以原始年度 MDL 顯示；每份稀釋樣品可透過上方 Checkbox 選擇是否乘上稀釋倍數。缺少 MDL 時顯示待核對，不能視為合格。未檢出不代表濃度為零，也不表示已核定；原有 R.T.、濃度及 QA/QC 試算快照均不變。</p>
+                   <p class="w785s-result-legend">原始資料保留全部 TARGET、IS 與 SS 明細。Area=0 且屬有效未檢出狀態時，BK／ICBK／CCBK 的樣品濃度與結果狀態顯示「&lt;2MDL」（須具有效年度 MDL 對照）；一般樣品及 DUP 顯示「&lt;ND=MDL值」及「MDL=MDL值」，以 mg/L 顯示，一般樣品預設以原始年度 MDL 及檢量線 QDL 顯示；每份稀釋樣品可透過上方勾選設定，選擇兩者限值是否乘上稀釋倍數。介於 MDL 與 QDL 的實測濃度一律換算稀釋倍數後列於 QDL 限值下方。缺少 MDL 時顯示待核對，不能視為合格。未檢出不代表濃度為零，也不表示已核定；原有 R.T.、濃度及 QA/QC 試算快照均不變。</p>
                   <form method="post" action="{{ url_for('w785_calibration_bp.samples_report_select', batch_id=batch.batch_id) }}" class="w785s-selection-form">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                     <input type="hidden" name="result_id" value="{{ history.result_id }}">

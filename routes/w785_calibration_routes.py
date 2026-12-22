@@ -707,7 +707,7 @@ def samples_display_preference(batch_id):
         abort(403)
     try:
         changed = save_preference(result_id, file_id, user_id, requested == '1')
-        flash('未檢出 MDL 稀釋換算偏好已保存（不改動計算快照）。' if changed else '顯示偏好未改變。', 'success')
+        flash('MDL／QDL 稀釋換算顯示設定已保存（不改動計算快照）。' if changed else '顯示偏好未改變。', 'success')
     except (W785DisplayPreferenceError,W785TransactionError) as exc:
         flash(str(exc), 'warning')
     return redirect(url_for('w785_calibration_bp.samples_calculation_detail', batch_id=batch_id) + '#w785s-trial')
