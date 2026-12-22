@@ -1078,9 +1078,10 @@ def samples_qaqc_index():
     return render_template('methods/w785_qaqc.html',instrument=context,batch=None,batches=list_batches(context['instrument_id'],user_id),review_queue=[],nav_cal_id=None,active_page='analysis_method')
 
 
+@w785_calibration_bp.route('/analysis/w785/samples/<batch_id>/qaqc/print', methods=['GET'], defaults={'print_view': True}, endpoint='samples_qaqc_print')
 @w785_calibration_bp.route('/analysis/w785/samples/<batch_id>/qaqc', methods=['GET','POST'])
 @login_required
-def samples_qaqc_detail(batch_id):
+def samples_qaqc_detail(batch_id, print_view=False):
     from services.w785_sample_service import get_batch,W785SampleError
     from services.w785_result_service import list_results,_semantic_hash,_snapshot
     from services.w785_qaqc_inventory import inventory
@@ -1089,6 +1090,8 @@ def samples_qaqc_detail(batch_id):
     user_id=str(actor.get('user_id') or actor.get('employee_id') or '').strip()
     if not user_id: abort(403)
     requested=request.form.get('result_id') if request.method=='POST' else request.args.get('result_id')
+    if print_view and (not requested or request.args.get('scope', 'report') not in ('report','all')):
+        abort(400, description='請從目前 2-5 計算紀錄選擇列印範圍。')
     owner=user_id
     try:
         batch=get_batch(batch_id,context['instrument_id'],owner)
@@ -1105,7 +1108,7 @@ def samples_qaqc_detail(batch_id):
     history=next((h for h in histories if str(h['result_id'])==requested),None) if requested else (histories[0] if histories else None)
     if requested and not history: abort(404)
     history_read_only=bool(history and not _current_sample_result(histories,history['result_id']))
-    if request.method=='POST' and history_read_only: abort(409)
+    if (request.method=='POST' or print_view) and history_read_only: abort(409)
     view=None; error=None
     if history:
         try:
@@ -1159,6 +1162,45 @@ def samples_qaqc_detail(batch_id):
                 return redirect(url_for('w785_calibration_bp.samples_qaqc_detail',batch_id=batch_id,result_id=history['result_id']))
             view=None
     if request.method=='POST': abort(400)
+    if print_view:
+        from services.report_setting_service import load_report_setting
+        from datetime import timedelta
+        try:
+            if not history or not view or not view.get('gate'):
+                raise ValueError(error or '請先完成樣品計算並取得 QA/QC 查核資料。')
+            if not _current_sample_result(list_results(batch_id, owner), history['result_id']):
+                raise ValueError('目前計算紀錄已變更，請重新整理 2-5。')
+            setting, setting_error = load_report_setting({'REPORT_CODE': 'W785_QUALITY'})
+            if setting_error or not setting:
+                raise ValueError(setting_error or '缺少 W785_QUALITY 報表設定。')
+            required = ('COMPANY_NAME','FORM_TITLE','DOC_NO','REVISION','ISSUE_DATE','EFFECTIVE_DATE')
+            if any(not str(setting.get(k) or '').strip() for k in required):
+                raise ValueError('W785_QUALITY 文件管制欄位不完整。')
+            effective = str(setting['EFFECTIVE_DATE']).strip()
+            try:
+                effective_date = datetime.strptime(effective, '%Y-%m-%d').date()
+            except ValueError:
+                effective_date = datetime.strptime(effective, '%Y/%m/%d').date()
+            if effective_date > (datetime.utcnow()+timedelta(hours=8)).date():
+                raise ValueError('W785_QUALITY 文件尚未生效。')
+            requested_all = request.args.get('scope','report') == 'all'
+            if not requested_all and not view['gate'].get('scope_valid'):
+                raise ValueError('出具範圍待核對，請先確認 2-3；如需保留查核資料請選擇全測項列印。')
+            setting = dict(setting)
+            setting['REVISION'] = _w785_document_revision(setting['REVISION'])
+        except (OSError, ValueError, AttributeError, TypeError, KeyError) as exc:
+            return render_template('methods/w785_qaqc_print.html', error_message=str(exc),
+                batch=batch, history=history), 422
+        def css_string(value):
+            return '"' + ''.join('\\%06x' % ord(c) for c in str(value)) + '"'
+        header_css = {'company':css_string(setting['COMPANY_NAME']),
+                      'document':css_string(setting['DOC_NO']+' 版次：'+setting['REVISION']),
+                      'issue':css_string('發行日期：'+setting['ISSUE_DATE'])}
+        label = str(calibration.get('calibrated_at') or '')[:10]+'｜'+str(calibration.get('acquisition_mode') or 'UNKNOWN')+'｜'+str(calibration.get('instrument_model') or '')
+        return render_template('methods/w785_qaqc_print.html', error_message=None,
+            batch=batch, instrument=context, history=history, view=view, report_setting=setting,
+            header_css=header_css, calibration_label=label, print_all=requested_all,
+            local_minute=_w785_local_minute)
     return render_template('methods/w785_qaqc.html',instrument=context,batch=batch,histories=histories,history=history,history_read_only=history_read_only,view=view,error=error,rt_review_only=(owner!=user_id),nav_cal_id=batch['calibration_id'],local_minute=_w785_local_minute,csrf_token=_csrf(),active_page='analysis_method')
 
 
