@@ -30,14 +30,15 @@ def ready(db):
     from services.w785_transaction import missing_tables
     return not missing_tables(db, checks, audit)
 
-def read_checks(batch_id):
-    db = SessionLocal()
+def read_checks(batch_id, db=None):
+    own_db = db is None
+    db = SessionLocal() if own_db else db
     try:
         if not ready(db):
             return None
         return {str(r['FILE_ID']): dict(value=r['VALUE'], revision=r['REVISION_ID'], actor=r['ACTOR'], changed_at=r['CHANGED_AT']) for r in db.execute(select(checks).where(checks.c.BATCH_ID==batch_id)).mappings()}
     finally:
-        db.close()
+        if own_db: db.close()
 
 def save_checks(batch_id, instrument_id, actor, submitted, reason):
     reason = str(reason or '').strip()

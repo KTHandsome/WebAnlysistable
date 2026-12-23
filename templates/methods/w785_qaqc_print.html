@@ -15,7 +15,7 @@ thead{display:table-header-group}tr{break-inside:avoid;page-break-inside:avoid}.
 <div class="actions"><button type="button" onclick="window.print()">列印／另存 PDF</button> <button type="button" onclick="window.close()">關閉預覽</button>　新版 Edge／Chrome；關閉瀏覽器內建頁首及頁尾。</div>
 <div class="doc"><span>{{ report_setting.COMPANY_NAME }}</span><span>{{ report_setting.DOC_NO }}　版次：{{ report_setting.REVISION }}　<br>發行日期：{{ report_setting.ISSUE_DATE }}</span></div>
 <h1>{{ report_setting.FORM_TITLE }}</h1><h2 style="text-align:center;margin:0">QA/QC 符合性確認（2-5）</h2>
-<p class="draft">試算草稿－尚未核定，非正式檢驗紀錄</p>
+<p class="draft">{% if submitted_record %}送審時品管定稿－非正式放行{% else %}試算草稿－尚未核定，非正式檢驗紀錄{% endif %}</p>
 <div class="meta">批次名稱：{{ batch.batch_label }}{% set sample_count=(batch.sequence|default({})).get("sample_count",batch.sample_count|default(none)) %}{% if sample_count is not none %}　｜　正式樣品：{{ sample_count }} 個{% endif %}<br>設備：{{ instrument.instrument_id }}｜{{ instrument.instrument_model }}　｜　檢量線：{{ calibration_label }}</div>
 {% set rt_review_only=false %}{% set history_read_only=false %}
 <div class="qav{{ ' qa-show-all' if print_all or not view.gate.scope_valid else '' }}">

@@ -285,8 +285,9 @@ def list_calibrations(instrument_model=None, instrument_id=None):
         db.close()
 
 
-def get_calibration(calibration_id):
-    db = SessionLocal()
+def get_calibration(calibration_id, db=None):
+    own_db = db is None
+    db = SessionLocal() if own_db else db
     try:
         row = db.execute(select(calibration_table).where(calibration_table.c.CALIBRATION_ID == calibration_id)).mappings().first()
         if not row:
@@ -296,4 +297,4 @@ def get_calibration(calibration_id):
         metadata_row['acquisition_mode'] = acquisition_mode(metadata_row)
         return metadata_row
     finally:
-        db.close()
+        if own_db: db.close()

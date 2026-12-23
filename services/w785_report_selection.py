@@ -82,19 +82,24 @@ def default_selected(file, row):
     return (row.get('limit_basis') == 'UNDILUTED_SOLUTION'
             and row.get('concentration_class') == 'ABOVE_QDL')
 
-def get_saved(batch_history, actor):
-    ensure_schema()
+def get_saved(batch_history, actor, db=None):
+    if db is None:
+        ensure_schema()
+    else:
+        from services.w785_transaction import require_tables
+        require_tables(db, selection_table, audit_table)
     ids = [str(h.get('result_id')) for h in batch_history if h.get('result_id')]
     if not ids:
         return {}
-    db = SessionLocal()
+    own_db = db is None
+    db = SessionLocal() if own_db else db
     try:
         rows = db.execute(select(selection_table).where(and_(
             selection_table.c.RESULT_ID.in_(ids),
             selection_table.c.ACTOR == actor))).mappings().all()
         return {(r['RESULT_ID'],r['FILE_ID'],r['COMPOUND_KEY']): r['IS_SELECTED']=='1' for r in rows}
     finally:
-        db.close()
+        if own_db: db.close()
 
 def update_selection(result_id, file_id, actor, rows, selected_keys, reason, recommendation=None, expected_saved=None):
     """rows: verified visible tuples (key, examno, default). Caller validates ownership.

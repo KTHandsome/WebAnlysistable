@@ -1,0 +1,121 @@
+{# Read-only projection of verified submission payload. Do not read live controls. #}
+<style>
+.w785-review .evidence-scroll{overflow-x:auto}.w785-review .evidence-scroll th,.w785-review .evidence-scroll td{min-width:75px;font-variant-numeric:tabular-nums}
+.w785-review .evidence-detail{border:1px solid #e1e7eb;border-radius:7px;padding:10px;margin:8px 0;background:#fff}
+.w785-review .evidence-detail>summary{cursor:pointer;color:#244c60;font-weight:600;padding:4px 0}
+.w785-review .evidence-frame{width:100%;height:70vh;min-height:480px;border:1px solid #dce2e8;margin-top:8px;background:white}
+.w785-review .evidence-note{color:#855b24}.w785-review .evidence-muted{color:#647780;font-size:13px}
+.w785-review .evidence-jump{color:#285994;text-decoration:underline}.w785-review .evidence-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+@media(max-width:800px){.w785-review .evidence-grid{grid-template-columns:1fr}}
+</style>
+{% set e=record.evidence %}
+{% set d=e.get('review_context',{}) %}
+{% set gate=e.gate %}
+{% set times=time_evidence|default({'frozen':false,'screen':{},'nodes':[],'intervals':[]}) %}
+{% set can_document=submission.status in ['UNDER_REVIEW','APPROVED'] %}
+{% set anchors={'快照及歸屬':'ev-binding','檢量線核定範圍':'ev-binding','BFB':'ev-bfb','IS／SS 及 R.T.':'ev-quality','年度管制及 MDL／QDL':'ev-controls','CCV／CCC 時間':'ev-time','CCV／CCC 濃度':'ev-qaqc','BK':'ev-qaqc','QC':'ev-qaqc','DUP':'ev-qaqc','MS':'ev-qaqc','MSD':'ev-qaqc','SAMPLE R.T.':'ev-rt','必要品管配置':'ev-qaqc','出具結果完整性':'ev-samples','出具定量範圍':'ev-samples'} %}
+{% macro val(v) %}{{ v if v is not none and v is defined and v != '' else '—' }}{% endmacro %}
+{% macro fmt(v, digits=3) %}{{ ('%.*f'|format(digits,v)) if v is number else '—' }}{% endmacro %}
+{% macro node(r) %}{% if r %}{{ r.sample }}<br><small>{{ r.time }}</small>{% else %}—{% endif %}{% endmacro %}
+{% macro frozen_frame(kind,title,anchor) %}
+<details class="evidence-detail" id="{{ anchor }}">
+<summary>{{ title }}</summary>
+{% if can_document and record.documents.get(kind) %}
+{% set url=url_for('w785_calibration_bp.sample_report_document',submission_id=submission.submission_id,kind=kind,review='1') %}
+<p><a target="_blank" rel="noopener" href="{{ url }}">在新視窗查看完整定稿</a></p>
+<iframe class="evidence-frame" sandbox title="{{ title }}" data-src="{{ url }}"></iframe>
+<noscript><p>請使用上方連結查看定稿。</p></noscript>
+{% else %}<p>本紀錄不得提供補印定稿；送審證據及處置歷程仍可查閱。</p>{% endif %}
+</details>
+{% endmacro %}
+{% macro gate_table(groups) %}
+<div class="evidence-scroll"><table><thead><tr><th>事項</th><th>判定</th><th>待處理</th><th>審查明細</th></tr></thead><tbody>
+{% for g in groups %}
+<tr><td>{{ g.name }}</td><td>{{ g.state }}</td><td>{{ g.issues|length }}</td><td><a class="evidence-jump" href="#{{ anchors.get(g.name,'ev-gate') }}">查看對應資料</a>
+{% if g.get('detail_items') or g.get('aggregate_items') or g.issues or g.get('outside') %}
+<details><summary>逐項判定{% if 'detail_items' in g %}（{{ g.get('detail_items',[])|length }} 筆）{% endif %}</summary>
+{% if 'detail_items' not in g %}<p class="evidence-muted">舊版只保存異常／範圍外項目，以下為已保存的項目。</p>{% endif %}
+<table><thead><tr><th>量測／檢項</th><th>判定</th><th>說明</th></tr></thead><tbody>
+{% for r in g.get('aggregate_items',[]) %}<tr><td>{{ r.label }}（彙總）</td><td>{{ r.state }}</td><td>{{ r.note }}</td></tr>{% endfor %}
+{% for r in (g.get('detail_items',[]) if 'detail_items' in g else g.issues+g.get('outside',[])) %}<tr><td>{{ r.label }}</td><td>{{ r.state }}</td><td>{{ r.note }}{% if r.affected is defined %}｜{{ r.affected|join('、') }}{% endif %}</td></tr>{% endfor %}
+</tbody></table></details>{% endif %}
+</td></tr>
+{% endfor %}</tbody></table></div>
+{% endmacro %}
+
+<section id="ev-gate"><h2>送審時查核結果</h2>
+<p>以下皆為送審定稿證據。點擊查核項目右側「查看對應資料」即可檢視數值、判定與技術確認依據。</p>
+{% if not e.get('review_evidence_version') %}<p class="evidence-note">此為舊版送審紀錄：已有的年度管制、BFB、R.T. 與定稿完整保留；未保存的逐項判定及 CCV 時間判定不事後補造。</p>{% endif %}
+{{ gate_table(gate.prerequisites+gate.sections) }}
+<details class="evidence-detail"><summary>全測項 QA/QC 查核結果</summary>{{ gate_table(gate.get('full_display_sections',gate.get('full_sections',[]))) }}</details>
+</section>
+<section><h2>審查明細</h2>
+<details class="evidence-detail" id="ev-binding"><summary>快照、檢量線及出具範圍</summary>
+<p>檢量線快照：{{ val(e.calibration_snapshot_id) }}{% if d.get('calibration_mode') %}｜{{ d.calibration_mode }}{% endif %}</p>
+<p>出具範圍：{{ val(d.get('scope_label')) }}｜查核化合物 {{ gate.get('scope_names',[])|length }} 項</p>
+<p class="digest">計算快照 SHA-256：{{ val(e.result_sha256) }}</p><p class="digest">檢量線 SHA-256：{{ val(e.calibration_sha256) }}</p><p class="digest">管制資料 SHA-256：{{ val(e.control_sha256) }}</p><p class="digest">出具範圍 SHA-256：{{ val(e.scope_sha256) }}</p>
+<details><summary>出具範圍化合物</summary><p>{{ gate.get('scope_names',[])|join('、') or '未保存清單' }}</p></details>
+{% if d.get('eligible_compounds') %}<details><summary>檢量線核定化合物</summary><p>{{ d.eligible_compounds|join('、') }}</p></details>{% endif %}
+</details>
+{% set bfb=e.get('bfb_coverage',{}) %}
+<details class="evidence-detail" id="ev-bfb"><summary>BFB 12 小時涵蓋確認（電子紀錄）｜{{ val(bfb.state) }}</summary>
+<p>模式：{{ val(bfb.mode) }}｜時間上限：{{ val(bfb.hours) }} 小時</p>
+{% for warning in bfb.get('warnings',[]) %}<p class="evidence-note">{{ warning }}</p>{% endfor %}
+<div class="evidence-scroll"><table><thead><tr><th>量測／檔案</th><th>角色</th><th>分析時間</th><th>BFB 結果</th><th>前次 Pass</th><th>經過小時</th><th>判定</th><th>備註</th></tr></thead><tbody>
+{% for r in bfb.get('rows',[]) %}<tr><td>{{ r.sample }}<br><small>{{ r.filename }}</small></td><td>{{ r.role }}</td><td>{{ r.time }}</td><td>{{ val(r.value) }}</td><td>{{ node(r.previous) }}</td><td>{{ fmt(r.elapsed_hours,2) }}</td><td>{{ r.state }}</td><td>{{ r.note }}</td></tr>{% else %}<tr><td colspan="8">無保存明細。</td></tr>{% endfor %}
+</tbody></table></div></details>
+{{ frozen_frame('quality','2-4 IS／SS 確認｜完整內標、擬標及 R.T. 數值','ev-quality') }}
+<details class="evidence-detail" id="ev-controls"><summary>2-5B 年度管制資料及 MDL／QDL</summary>
+{% if d %}<p>年度：{{ val(d.year) }}｜類別：{{ val(d.category) }}</p>{% endif %}
+<div class="evidence-scroll"><table><thead><tr><th>化合物</th><th>EXAMNO</th><th>出具查核範圍</th><th>年度資料</th><th>MDL (µg/L)</th><th>QDL (µg/L)</th><th>定量上限 (µg/L)</th></tr></thead><tbody>
+{% for r in e.get('controls',[]) %}<tr><td>{{ r.name }}</td><td>{{ val(r.examno) }}</td><td>{{ '範圍內' if r.compound in gate.get('scope_names',[]) else '範圍外' if gate.get('scope_valid') else '待核對' }}</td><td>{{ '已確認' if r.confirmed else '未備齊／待核對' }}</td><td>{{ val(r.mdl) }}</td><td>{{ val(r.qdl) }}</td><td>{{ val(r.upper) }}</td></tr>{% else %}<tr><td colspan="7">無保存明細。</td></tr>{% endfor %}
+</tbody></table></div></details>
+<details class="evidence-detail" id="ev-time"><summary>2-5C CCV／CCC 時間涵蓋確認</summary>
+{% if times.frozen %}
+{% set screen=times.screen %}
+<p>送審時間判定：{{ val(screen.time_state) }}｜時間上限：{{ val(screen.hours) }} 小時</p>
+<div class="evidence-scroll"><table><thead><tr><th>前次查核</th><th>後次查核</th><th>間隔（小時）</th><th>時間判定</th><th>品質判定</th><th>備註</th></tr></thead><tbody>{% for r in screen.intervals %}<tr><td>{{ node(r.previous) }}</td><td>{{ node(r.following) }}</td><td>{{ fmt(r.gap,2) }}</td><td>{{ r.time_state }}</td><td>{{ r.quality_state }}</td><td>{{ r.note }}</td></tr>{% endfor %}</tbody></table></div>
+<h3>逐筆量測涵蓋</h3><div class="evidence-scroll"><table><thead><tr><th>量測／檔案</th><th>時間</th><th>前次查核</th><th>後次查核</th><th>間隔（小時）</th><th>時間判定</th><th>品質判定</th><th>備註</th></tr></thead><tbody>{% for r in screen.coverage %}<tr><td>{{ r.sample }}<br><small>{{ r.filename }}</small></td><td>{{ r.time }}</td><td>{{ node(r.previous) }}</td><td>{{ node(r.following) }}</td><td>{{ fmt(r.gap,2) }}</td><td>{{ r.time_state }}</td><td>{{ r.quality_state }}</td><td>{{ r.note }}</td></tr>{% endfor %}</tbody></table></div>
+{% else %}
+<p class="evidence-note">舊版未保存逐筆 CCV／CCC 涵蓋判定及時間上限。下列是定稿 BFB 電子紀錄中的原始查核節點時間，以及相鄰時間相減所得間隔（供人工核對，並非補造原判定）。</p>
+<div class="evidence-scroll"><table><thead><tr><th>前次查核</th><th>後次查核</th><th>間隔（小時）</th></tr></thead><tbody>{% for r in times.intervals %}<tr><td>{{ node(r.previous) }}</td><td>{{ node(r.following) }}</td><td>{{ fmt(r.gap,2) }}</td></tr>{% else %}<tr><td colspan="3">未保存足夠的相鄰查核節點。</td></tr>{% endfor %}</tbody></table></div>
+<details><summary>原始查核節點（{{ times.nodes|length }} 筆）</summary><ul>{% for r in times.nodes %}<li>{{ r.sample }}｜{{ r.role }}｜{{ r.time }}｜{{ r.filename }}</li>{% endfor %}</ul></details>
+{% endif %}</details>
+<details class="evidence-detail" id="ev-rt"><summary>2-5A 樣品 R.T. 確認｜完整技術確認明細</summary>
+<p>RRT 為輔助參考；原始 R.T. 判定不因確認而改寫。</p>
+<div class="evidence-scroll"><table><thead><tr><th>樣品／化合物</th><th>測定液 (µg/L)</th><th>QDL (µg/L)</th><th>R.T. (min)</th><th>R.T. 範圍 (min)</th><th>RRT</th><th>參考 RRT 範圍</th><th>原始判定／確認狀態</th></tr></thead><tbody>
+{% for r in gate.get('rt_details',[]) %}<tr><td>{{ r.sample }}／{{ r.compound }}</td><td>{{ val(r.value) }}</td><td>{{ val(r.qdl) }}</td><td>{{ fmt(r.rt) }}</td><td>{% if r.rt_range %}{{ fmt(r.rt_range[0]) }} ～ {{ fmt(r.rt_range[1]) }}{% else %}—{% endif %}</td><td>{{ fmt(r.rrt) }}</td><td>{% if r.rrt_range %}{{ fmt(r.rrt_range[0]) }} ～ {{ fmt(r.rrt_range[1]) }}{% else %}—{% endif %}</td><td>{{ val(r.raw) }}／{{ val((r.technical or {}).get('state')) }}{% if not r.selected %}（未採用）{% endif %}</td></tr>{% else %}<tr><td colspan="8">沒有保存的技術異常明細。</td></tr>{% endfor %}
+</tbody></table></div>
+<h3>R.T. 技術確認歷程</h3>
+<div class="evidence-scroll"><table><thead><tr><th>樣品／化合物</th><th>確認人員／動作</th><th>時間（保存值）</th><th>技術紀錄位置</th><th>理由</th><th>目前有效</th></tr></thead><tbody>{% for r in e.get('rt_confirmation',[]) %}<tr><td>{{ r.sample }}／{{ r.compound }}</td><td>{{ r.actor }}（{{ r.action }}）</td><td>{{ val(r.time) }}</td><td>{{ r.reference }}{% if r.checks=='IONS|QVALUE|PEAK' %}｜離子比例、Q Value、圖譜／積分{% endif %}</td><td>{{ r.reason }}</td><td>{{ '是' if r.current else '否' }}</td></tr>{% else %}<tr><td colspan="6">無技術確認歷程。</td></tr>{% endfor %}</tbody></table></div>
+</details>
+{{ frozen_frame('qaqc','2-5D CCV／CCC、BK、QC、DUP、MS、MSD｜出具範圍定稿','ev-qaqc') }}
+{{ frozen_frame('qaqc_all','2-5D 全測項品管明細（含範圍外）','ev-qaqc-all') }}
+{{ frozen_frame('all','2-6 全部正式樣品｜濃度、R.T.、感應值、RF、備註','ev-samples') }}
+<details class="evidence-detail"><summary>出具量測選擇證據（{{ e.get('samples',[])|length }} 個樣品）</summary>
+{% for s in e.get('samples',[]) %}<details><summary>{{ s.subgroup }}｜{{ s.sample_id }}（{{ s.selected|length }} 項）</summary><div class="evidence-scroll"><table><thead><tr><th>化合物</th><th>採用量測 ID</th></tr></thead><tbody>{% for r in s.selected %}<tr><td>{{ r.compound }}</td><td>{{ r.file_id }}</td></tr>{% endfor %}</tbody></table></div></details>{% endfor %}
+</details>
+</section>
+<script>
+(function(){
+  function loadFrame(details) {
+    if (!details.open) return;
+    const f=details.querySelector('iframe[data-src]');
+    if(f && !f.hasAttribute('src')) f.src=f.dataset.src;
+  }
+  document.querySelectorAll('.w785-review details.evidence-detail').forEach(function(d){
+    d.addEventListener('toggle',function(){loadFrame(d);});
+  });
+  function openTarget(){
+    const id=location.hash.slice(1);
+    const target=document.getElementById(id);
+    if(target && target.tagName==='DETAILS' && target.classList.contains('evidence-detail')){
+      target.open=true;loadFrame(target);target.scrollIntoView({block:'start'});
+    }
+  }
+  document.querySelectorAll('.w785-review .evidence-jump').forEach(function(a){
+    a.addEventListener('click',function(){const t=document.getElementById(a.hash.slice(1));if(t && t.tagName==='DETAILS'){t.open=true;loadFrame(t);}});
+  });
+  window.addEventListener('hashchange',openTarget);openTarget();
+})();
+</script>

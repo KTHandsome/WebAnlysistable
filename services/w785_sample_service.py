@@ -214,8 +214,9 @@ def list_batches(instrument_id, actor):
         db.close()
 
 
-def get_batch(batch_id, instrument_id, actor):
-    db = SessionLocal()
+def get_batch(batch_id, instrument_id, actor, db=None):
+    own_db = db is None
+    db = SessionLocal() if own_db else db
     try:
         row = db.execute(select(batch_table).where(
             batch_table.c.BATCH_ID == batch_id,
@@ -246,4 +247,4 @@ def get_batch(batch_id, instrument_id, actor):
         output['groups'] = [{'base_sample_id': k, 'files': v} for k, v in groups.items()]
         return output
     finally:
-        db.close()
+        if own_db: db.close()

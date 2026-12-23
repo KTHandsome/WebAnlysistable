@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% block title %}W785｜檢驗紀錄送審及審核{% endblock %}
+{% block content %}
+<style>
+.w785-review{max-width:1300px;margin:0 auto;color:#263848}.w785-review main{min-width:0}.w785-review section{border:1px solid #dce2e8;border-radius:8px;padding:14px;margin:10px 0;background:white}
+.w785-review table{border-collapse:collapse;width:100%;font-size:14px}.w785-review td,.w785-review th{border:1px solid #dce2e8;padding:7px;text-align:left;vertical-align:top}.w785-review th{background:#eef5f6}
+.w785-review .links{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.w785-review .digest{overflow-wrap:anywhere;font-size:12px}.w785-review textarea{width:100%;max-width:500px;display:block;margin:8px 0}
+ .w785-review .review-actions,.w785-review .review-info{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.w785-review .review-panel{padding:18px;border:1px solid #d1e4df;border-radius:8px;background:#f6faf9}
+.w785-review .review-panel.reject{border-color:#ecd2d2;background:#fcf7f7}
+.w785-review .review-panel h3{color:#08776e;margin:0 0 10px}
+.w785-review .review-panel.reject h3,.w785-review .reopen-title{color:#b91c1c}
+.w785-review .review-help{font-size:14px;color:#65727c;line-height:1.5}
+.w785-review .review-input{display:block;width:100%;max-width:none;box-sizing:border-box;border:1px solid #cfd5dc;border-radius:6px;padding:9px;resize:vertical;min-height:85px;margin:6px 0 16px;background:white}
+.w785-review .review-field{min-width:0}.w785-review .review-field label{font-size:14px;color:#66717c;display:block;margin-bottom:5px}
+.w785-review .review-value{background:#f4f6f8;padding:11px;border:1px solid #e7ebef;border-radius:6px;white-space:pre-wrap;overflow-wrap:anywhere}
+.w785-review .review-approve{background:#08776e;color:white;border:0}.w785-review .review-reject{background:#b91c1c;color:white;border:0}
+.w785-review .reopen-form{border-top:1px solid #dce2e8;margin-top:18px;padding-top:16px}
+@media(max-width:800px){.w785-review .review-actions,.w785-review .review-info{grid-template-columns:1fr}}
+</style>
+{% set states={'UNDER_REVIEW':'送審中（鎖定）','APPROVED':'審核通過（鎖定）','REJECTED':'已退回','DELETED':'已刪除（封存）'} %}
+<div class="w785-review"><h1>W785｜檢驗紀錄送審及審核</h1>
+<div class="links"><a href="{{ url_for('analysis_records') }}">返回分析紀錄查詢</a>{% if not submission or can_return_w785 %}<a href="{{ url_for('w785_calibration_bp.samples_report_index') }}">返回 2-6 批次清單</a><a href="{{ url_for('w785_calibration_bp.sample_report_reviews') }}">送審紀錄</a>{% endif %}</div>
+{% with messages=get_flashed_messages(with_categories=true) %}{% for category,message in messages %}<div role="status" class="analysis-message {{ 'analysis-message-warning' if category=='warning' else 'analysis-message-success' }}" style="margin:10px 0">{{ message }}</div>{% endfor %}{% endwith %}
+{% if not submission %}
+<section><h2>送審紀錄</h2>
+{% if not ready %}<p>送審資料表尚未初始化。</p>{% else %}
+<table><thead><tr><th>批次</th><th>送審人員</th><th>送審時間</th><th>狀態</th><th>操作</th></tr></thead><tbody>
+{% for row in rows %}<tr><td>{{ row.batch_label }}</td><td>{{ row.owner_id }}</td><td>{{ local_minute(row.submitted_at) }}</td><td>{{ states.get(row.status,row.status) }}</td><td><a href="{{ url_for('w785_calibration_bp.sample_report_review_detail',submission_id=row.submission_id) }}">查看定稿</a></td></tr>{% else %}<tr><td colspan="5">尚無送審紀錄。</td></tr>{% endfor %}
+</tbody></table>{% endif %}</section>
+{% else %}
+<section><h2>{{ record.batch_label }}｜{{ states.get(submission.status,submission.status) }}</h2>
+<p>送審人員：{{ submission.owner_id }}　｜　送審時間：{{ local_minute(submission.submitted_at) }}　｜　正式樣品：{{ record.sample_ids|length }} 個</p>
+<p class="digest">定稿 SHA-256：{{ submission.payload_sha256 }}</p>
+{% if submission.status in ['UNDER_REVIEW','APPROVED'] %}
+<div class="links">
+<button type="button" disabled class="eacs-button eacs-button-secondary" style="background:#e3e7eb;color:#687782;cursor:not-allowed;border-color:#dce2e8">{{ '已送審（鎖定）' if submission.status == 'UNDER_REVIEW' else '已審核（鎖定）' }}</button>
+<a target="_blank" rel="noopener" class="eacs-button eacs-button-primary" href="{{ url_for('w785_calibration_bp.sample_report_document',submission_id=submission.submission_id,kind='all') }}">全部樣品補印（{{ record.sample_ids|length }} 個）</a>
+<a target="_blank" rel="noopener" class="eacs-button eacs-button-secondary" href="{{ url_for('w785_calibration_bp.sample_report_document',submission_id=submission.submission_id,kind='quality') }}">2-4 品管定稿</a>
+<a target="_blank" rel="noopener" class="eacs-button eacs-button-secondary" href="{{ url_for('w785_calibration_bp.sample_report_document',submission_id=submission.submission_id,kind='qaqc') }}">2-5 出具範圍定稿</a>
+<a target="_blank" rel="noopener" class="eacs-button eacs-button-secondary" href="{{ url_for('w785_calibration_bp.sample_report_document',submission_id=submission.submission_id,kind='qaqc_all') }}">2-5 全測項定稿</a>
+</div>
+<details><summary>單獨補印樣品</summary><ul>{% for name in record.sample_ids %}<li><a target="_blank" rel="noopener" href="{{ url_for('w785_calibration_bp.sample_report_document',submission_id=submission.submission_id,kind='single',sample_id=name) }}">{{ name }}</a></li>{% endfor %}</ul></details>
+{% elif submission.status == 'DELETED' %}<p>整批已封存，原始資料及定稿保留供稽核，不得補印、修改或重新送審。</p>{% elif submission.status == 'REJECTED' %}<p>本定稿已退回，保留歷程，不得補印。</p>{% endif %}
+</section>
+{% include 'methods/w785_report_review_evidence.html' %}
+{% macro decision_fields(action) %}
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="expected" value="{{ submission.payload_sha256 }}"><input type="hidden" name="action" value="{{ action }}">
+{% endmacro %}
+{% if can_review %}
+<section><h2>審核作業</h2>
+<div class="review-actions">
+<form class="review-panel" method="post" action="{{ url_for('w785_calibration_bp.sample_report_decision',submission_id=submission.submission_id) }}" onsubmit="return confirm('確認分析結果及 QA/QC 無誤，審核通過？');">
+{{ decision_fields('APPROVE') }}
+<h3>審核通過</h3><p class="review-help">確認分析結果與 QA/QC 判定無誤後，將此紀錄標示為已審核。</p>
+<label for="w785-approve-note">審核備註</label><textarea class="review-input" id="w785-approve-note" name="reason" maxlength="500" rows="3"></textarea>
+<button type="submit" class="eacs-button review-approve">審核通過</button>
+</form>
+<form class="review-panel reject" method="post" action="{{ url_for('w785_calibration_bp.sample_report_decision',submission_id=submission.submission_id) }}" onsubmit="return confirm('確認退回原分析人員修正？');">
+{{ decision_fields('REJECT') }}
+<h3>退回修正</h3><p class="review-help">退回時必須填寫原因，分析人員修正後可再次列印送審。</p>
+<label for="w785-reject-reason">退回原因</label><textarea class="review-input" id="w785-reject-reason" name="reason" required maxlength="500" rows="3"></textarea>
+<button type="submit" class="eacs-button review-reject">退回修正</button>
+</form>
+</div></section>
+{% endif %}
+{% if submission.status in ['APPROVED','REJECTED','DELETED'] %}
+<section><h2>審核資訊</h2>
+<div class="review-info">
+<div class="review-field"><label>審核結果</label><div class="review-value">{{ {'APPROVED':'已審核','REJECTED':'退回修正','DELETED':'已刪除（封存）'}.get(submission.status,submission.status) }}</div></div>
+<div class="review-field"><label>審核人員</label><div class="review-value">{{ last_decision.actor_id if last_decision else '—' }}</div></div>
+<div class="review-field"><label>審核時間</label><div class="review-value">{{ local_minute(last_decision.created_at) if last_decision else '—' }}</div></div>
+<div class="review-field"><label>審核備註／退回原因</label><div class="review-value">{{ last_decision.reason or '—' if last_decision else '—' }}</div></div>
+</div>
+{% if submission.status == 'REJECTED' %}
+<div class="reopen-form">
+{% if can_correct %}
+<form method="post" action="{{ url_for('w785_calibration_bp.sample_report_correct',submission_id=submission.submission_id) }}">
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+<button type="submit" class="eacs-button eacs-button-primary">進入修正</button>
+</form>
+<p class="review-help">回到原分析資料進行修正，不需重新匯入儀器原始檔。</p>
+{% elif is_owner %}<p class="review-help">{{ correction_error or '此定稿目前不可進入修正。' }}</p>
+{% else %}<p class="review-help">已退回原分析人員修正，請由 {{ submission.owner_id }} 登入後進入修正。</p>{% endif %}
+</div>
+{% endif %}
+{% if can_reopen %}
+<form class="reopen-form" method="post" action="{{ url_for('w785_calibration_bp.sample_report_decision',submission_id=submission.submission_id) }}" onsubmit="return confirm('此紀錄已審核，確定再次退回修正？舊定稿將停止補印。');">
+{{ decision_fields('REOPEN') }}
+<h3 class="reopen-title">再次退回修正</h3>
+<p class="review-help">若最終審查發現資料錯誤，可再次退回分析人員修正。原審核歷程與定稿將完整保留。</p>
+<label for="w785-reopen-reason">再次退回原因</label><textarea class="review-input" id="w785-reopen-reason" name="reason" required maxlength="500" rows="3"></textarea>
+<button type="submit" class="eacs-button review-reject">再次退回修正</button>
+</form>
+{% endif %}
+</section>
+{% endif %}
+<section><h2>審核歷程</h2><table><thead><tr><th>動作</th><th>人員</th><th>時間</th><th>備註／原因</th></tr></thead><tbody>{% for e in events %}<tr><td>{{ {'SUBMIT':'送審','APPROVE':'審核通過','REJECT':'退回修正','REOPEN':'再次退回修正','DELETE':'刪除／整批封存'}.get(e.action,e.action) }}</td><td>{{ e.actor_id }}</td><td>{{ local_minute(e.created_at) }}</td><td style="white-space:pre-wrap;overflow-wrap:anywhere">{{ e.reason }}</td></tr>{% endfor %}</tbody></table></section>
+{% endif %}
+</div>
+{% endblock %}

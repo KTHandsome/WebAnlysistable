@@ -9,13 +9,14 @@ from services.w785_calculation_service import calculation_table
 from services.w785_result_service import _semantic_hash
 
 
-def decorate_history(history, batch):
+def decorate_history(history, batch, db=None):
     result = history['result']
     if _semantic_hash(result) != history['input_sha256']:
         raise ValueError('樣品快照雜湊不符或為舊版，請核對。')
     if result.get('batch_id') != batch['batch_id'] or result.get('calibration_id') != batch['calibration_id']:
         raise ValueError('樣品快照歸屬不符。')
-    db = SessionLocal()
+    own_db = db is None
+    db = SessionLocal() if own_db else db
     try:
         row = db.execute(select(calculation_table).where(
             calculation_table.c.CALIBRATION_ID == batch['calibration_id'],
@@ -26,7 +27,7 @@ def decorate_history(history, batch):
             raise ValueError('檢量線快照雜湊不符。')
         cal = json.loads(raw.decode('utf-8'))
     finally:
-        db.close()
+        if own_db: db.close()
     mapping = {d['compound'].casefold(): d for d in cal['results']}
     # Display-only limits from the same immutable calibration used for the sample.
     # Do not substitute current CSV settings or re-evaluate saved IS status.

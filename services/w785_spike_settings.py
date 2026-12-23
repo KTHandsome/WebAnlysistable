@@ -40,11 +40,13 @@ def current(db,result_id):
         output[key]=dict(value=r['VALUE'],revision=r['EVENT_ID'],actor=r['ACTOR'],changed_at=r['CHANGED_AT'],reason=r['REASON'])
     return output
 
-def read_settings(result_id):
-    db=SessionLocal()
+def read_settings(result_id, db=None):
+    own_db = db is None
+    db=SessionLocal() if own_db else db
     try:
         return current(db,result_id) if ready(db) else None
-    finally: db.close()
+    finally:
+        if own_db: db.close()
 
 def save_setting(batch_id,instrument_id,actor,result_id,sha,ms_id,value,revision,reason):
     value=normalize(value); reason=str(reason or '').strip()

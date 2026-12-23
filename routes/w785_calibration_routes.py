@@ -365,6 +365,11 @@ def _samples_detail_view(batch_id, calculation_page):
     except W785Error:
         abort(404)
     assert_same_instrument(calibration, context)
+    if calculation_page and batch['status'] in ('UNDER_REVIEW','APPROVED'):
+        from services.w785_report_review_service import active_id
+        ident=active_id(batch_id,context['instrument_id'],str(user_id))
+        if not ident: abort(409)
+        return redirect(url_for('w785_calibration_bp.sample_report_review_detail',submission_id=ident))
     if not calculation_page:
         return render_template('methods/w785_samples.html', instrument=context,
             calibrations=[calibration], batches=[], batch=batch, selected_calibration_id=None,
@@ -378,7 +383,7 @@ def _samples_detail_view(batch_id, calculation_page):
     requested=request.args.get('result_id')
     trial_history=[h for h in histories if str(h['result_id'])==requested] if requested else histories[:1]
     if requested and not trial_history: abort(404)
-    history_read_only=bool(trial_history and not _current_sample_result(histories,trial_history[0]['result_id']))
+    history_read_only=batch['status']!='RAW_CAPTURE_UNVERIFIED' or bool(trial_history and not _current_sample_result(histories,trial_history[0]['result_id']))
     from services.w785_report_selection import compound_key, default_selected, get_saved
     from services.w785_report_recommendation import project, display_summary
     from services.w785_result_service import _semantic_hash
@@ -812,6 +817,13 @@ def samples_quality_detail(batch_id, print_view=False):
     except (W785SampleError, W785Error):
         abort(404)
     assert_same_instrument(calibration, context)
+    if batch['status'] in ('UNDER_REVIEW','APPROVED') and request.method=='GET':
+        from services.w785_report_review_service import active_id
+        ident=active_id(batch_id,context['instrument_id'],user_id)
+        if not ident: abort(409)
+        if not print_view: return redirect(url_for('w785_calibration_bp.sample_report_review_detail',submission_id=ident))
+        if request.args.get('check')=='1': return {'ok':True},200
+        return redirect(url_for('w785_calibration_bp.sample_report_document',submission_id=ident,kind='quality'))
     histories = list_results(batch_id, user_id)
     requested = request.args.get('result_id')
     history = next((h for h in histories if str(h['result_id']) == requested), None) if requested else (histories[0] if histories else None)
@@ -1012,70 +1024,283 @@ def calibration_print(calibration_id, snapshot_id, kind):
 @w785_calibration_bp.route('/analysis/w785/samples/<batch_id>/calculation/<result_id>/<file_id>/print', methods=['GET'])
 @login_required
 def sample_record_print(batch_id, result_id, file_id):
-    from services.w785_sample_service import get_batch, W785SampleError
-    from services.w785_result_service import list_results
-    from services.w785_sample_record_view import decorate_history
-    from services.w785_result_display_preference import get_preferences
-    from services.report_setting_service import load_report_setting
-    from services.w785_sequence_service import calculation_view, parse_acquire_time
-    from datetime import timedelta
-    context = selected_context()
-    actor = get_current_user() or {}
-    user_id = str(actor.get('user_id') or actor.get('employee_id') or '').strip()
-    if not user_id: abort(403)
-    try:
-        batch = get_batch(batch_id, context['instrument_id'], user_id)
-        calibration = get_calibration(batch['calibration_id'])
-    except (W785SampleError, W785Error):
-        abort(404)
-    assert_same_instrument(calibration, context)
-    histories=list_results(batch_id,user_id)
-    history=next((h for h in histories if str(h['result_id'])==result_id),None)
-    if not history: abort(404)
-    if not _current_sample_result(histories,result_id):
-        if request.args.get('check')=='1': return {'ok':False,'message':'歷史計算紀錄僅供查閱。'},422
-        abort(409)
-    try:
-        if history['status'] != 'SAMPLE_CALCULATED_UNAPPROVED' or history['input_sha256'] != request.args.get('sha'):
-            raise ValueError('試算版本已變更，請重新整理。')
-        decorate_history(history,batch)
-        view = calculation_view(history['result'],batch['sequence'])
-        if not view['valid'] or not view['frozen']: raise ValueError('子批次歸屬無法核對。')
-        subgroup = next((g for g in view['groups'] if any(str(f['file_id'])==file_id for f in g['files'])),None)
-        if not subgroup: abort(404)
-        file = next(f for f in subgroup['files'] if str(f['file_id'])==file_id)
-        from services.w785_bfb_coverage_service import legacy_bfb
-        if file.get('role') == 'BFB' or legacy_bfb(file):
-            raise ValueError('BFB 僅供質譜查核，不適用一般定量紀錄。')
-        if sum(r['role']=='IS' and r['compound'].casefold()=='fluorobenzene' for r in file['results']) != 1:
-            raise ValueError('缺少唯一 Fluorobenzene 內標紀錄。')
-        file['nd_dilute_mdl'] = get_preferences([result_id],user_id).get((result_id,file_id),False)
-        file['record_date'] = parse_acquire_time(file['record_date']).strftime('%Y-%m-%d %H:%M:%S')
-        setting,error = load_report_setting({'REPORT_CODE':'W785_SAMPLE_RESULT'})
-        if error or not setting: raise ValueError(error or '缺少報表設定。')
-        if any(not str(setting.get(k) or '').strip() for k in ('COMPANY_NAME','FORM_TITLE','DOC_NO','REVISION','ISSUE_DATE','EFFECTIVE_DATE')): raise ValueError('文件管制欄位不完整。')
-        if datetime.strptime(setting['EFFECTIVE_DATE'].strip().replace('/','-'),'%Y-%m-%d').date() > (datetime.utcnow()+timedelta(hours=8)).date(): raise ValueError('文件尚未生效。')
-    except (ValueError,KeyError,TypeError,OSError) as exc:
-        if request.args.get('check')=='1': return {'ok':False,'message':str(exc)},422
-        flash(str(exc),'warning')
-        return redirect(url_for('w785_calibration_bp.samples_calculation_detail',batch_id=batch_id))
-    if request.args.get('check')=='1': return {'ok':True},200
-    def css_string(value):
-        return '"'+''.join('\\%06x'%ord(c) for c in str(value))+'"'
-    header_css={'company':css_string(setting['COMPANY_NAME']),'document':css_string(setting['DOC_NO']+' 版次：'+setting['REVISION']),'issue':css_string('發行日期：'+setting['ISSUE_DATE'])}
-    return render_template('methods/w785_sample_record_print.html',file=file,subgroup=subgroup,batch=batch,instrument=context,calibration=calibration,report_setting=setting,header_css=header_css)
+    if request.args.get('check')=='1':
+        return {'ok':False,'message':'檢驗紀錄請至 2-6 列印並送審。'},422
+    abort(409,description='檢驗紀錄請至 2-6 列印並送審。')
 
 
 # Stage06B.4A: read-only control inventory; no approval or database writes.
+@w785_calibration_bp.route('/analysis/w785/samples/report', methods=['GET'], defaults={'report_view': True}, endpoint='samples_report_index')
 @w785_calibration_bp.route('/analysis/w785/samples/qaqc', methods=['GET'])
 @login_required
-def samples_qaqc_index():
+def samples_qaqc_index(report_view=False):
     from services.w785_sample_service import list_batches
     context=selected_context()
     actor=get_current_user() or {}
     user_id=str(actor.get('user_id') or actor.get('employee_id') or '').strip()
     if not user_id: abort(403)
-    return render_template('methods/w785_qaqc.html',instrument=context,batch=None,batches=list_batches(context['instrument_id'],user_id),review_queue=[],nav_cal_id=None,active_page='analysis_method')
+    template = 'methods/w785_report_preview.html' if report_view else 'methods/w785_qaqc.html'
+    return render_template(template,instrument=context,batch=None,batches=list_batches(context['instrument_id'],user_id),review_queue=[],nav_cal_id=None,active_page='analysis_method')
+
+
+def _report_actor():
+    context=selected_context()
+    actor=get_current_user() or {}
+    user_id=str(actor.get('user_id') or actor.get('employee_id') or '').strip()
+    if not user_id: abort(403)
+    return context,user_id
+
+
+def _report_settings():
+    from services.report_setting_service import load_report_setting
+    from services.w785_report_review_service import canonical,sha
+    from datetime import timedelta
+    output={}
+    for code in ('W785_SAMPLE_RESULT','W785_QUALITY'):
+        setting,error=load_report_setting({'REPORT_CODE':code})
+        if error or not setting: raise ValueError(error or '缺少報表設定：'+code)
+        if any(not str(setting.get(k) or '').strip() for k in ('COMPANY_NAME','FORM_TITLE','DOC_NO','REVISION','ISSUE_DATE','EFFECTIVE_DATE')):
+            raise ValueError('文件管制欄位不完整：'+code)
+        if datetime.strptime(str(setting['EFFECTIVE_DATE']).strip().replace('/','-'),'%Y-%m-%d').date()>(datetime.utcnow()+timedelta(hours=8)).date():
+            raise ValueError('文件尚未生效：'+code)
+        setting=dict(setting); setting['REVISION']=_w785_document_revision(setting['REVISION'])
+        output[code]=setting
+    return output,sha(canonical(output))
+
+
+def _report_label(calibration):
+    return str(calibration.get('calibrated_at') or '')[:10]+'｜'+str(calibration.get('acquisition_mode') or 'UNKNOWN')+'｜'+str(calibration.get('instrument_model') or '')
+
+
+def _render_frozen_reports(data,context):
+    from services.w785_bfb_coverage_service import eligible_role
+    settings,digest=_report_settings()
+    batch=data['batch']; history=data['history']; source=data['source']; view=data['view']
+    label=_report_label(data['calibration'])
+    def header(setting):
+        def css_string(value):
+            return '"' + ''.join('\\%06x' % ord(c) for c in str(value)) + '"'
+        return dict(company=css_string(setting['COMPANY_NAME']),document=css_string(setting['DOC_NO']+' 版次：'+setting['REVISION']),issue=css_string('發行日期：'+setting['ISSUE_DATE']))
+    def report(samples):
+        s=settings['W785_SAMPLE_RESULT']
+        return render_template('methods/w785_report_print.html',error_message=None,report_setting=s,header_css=header(s),
+            batch=batch,instrument=context,calibration_label=label,samples=samples,is_concentration=source.get('is_concentration_ug_l'),submitted_record=True)
+    s=settings['W785_QUALITY']
+    common=dict(error_message=None,report_setting=s,header_css=header(s),batch=batch,instrument=context,
+                history=history,calibration_label=label,local_minute=_w785_local_minute,submitted_record=True)
+    bfb_ids={str(f['file_id']) for f in batch['files'] if eligible_role(data['calibration'].get('acquisition_mode','UNKNOWN'),f['role'])}
+    documents=dict(all=report(data['samples']),single={x['sample_id']:report([x]) for x in data['samples']},
+        quality=render_template('methods/w785_quality_print.html',quality=data['quality'],bfb=data['bfb'],
+            bfb_ids=bfb_ids,bfb_view=view['bfb'],**common),
+        qaqc=render_template('methods/w785_qaqc_print.html',view=view,print_all=False,**common),
+        qaqc_all=render_template('methods/w785_qaqc_print.html',view=view,print_all=True,**common))
+    return documents,digest
+
+
+@w785_calibration_bp.route('/analysis/w785/samples/<batch_id>/report',methods=['GET'],endpoint='samples_report_detail')
+@login_required
+def sample_report_preview(batch_id):
+    from services.w785_report_review_service import project, active_id, listing
+    from services.w785_sample_service import get_batch,W785SampleError
+    context,actor=_report_actor()
+    try: batch=get_batch(batch_id,context['instrument_id'],actor)
+    except W785SampleError: abort(404)
+    ident=active_id(batch_id,context['instrument_id'],actor)
+    if ident:
+        return redirect(url_for('w785_calibration_bp.sample_report_review_detail',submission_id=ident))
+    if batch['status']!='RAW_CAPTURE_UNVERIFIED': abort(409)
+    data=dict(batch=batch,history=None,view=None,samples=[],print_token=None,blockers=[],calibration={})
+    error=None; setting_token=None
+    try:
+        data=project(current_app.root_path,batch_id,context,actor,request.args.get('result_id'))
+        _,setting_token=_report_settings()
+        _,ready=listing(context['instrument_id'],actor,False)
+        if not ready: data['blockers'].append('送審資料表尚未初始化，請洽管理人員。')
+    except (ValueError,TypeError,KeyError,OSError) as exc:
+        error=str(exc)
+    from flask import make_response
+    response = make_response(render_template('methods/w785_report_preview.html',instrument=context,batch=batch,
+        history=data['history'],view=data['view'],samples=data['samples'],error=error,blockers=data['blockers'],
+        calibration_label=_report_label(data['calibration']), print_token=data['print_token'],setting_token=setting_token,
+        csrf_token=_csrf(),nav_cal_id=batch['calibration_id'],active_page='analysis_method'))
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
+@w785_calibration_bp.route('/analysis/w785/samples/<batch_id>/report/submit',methods=['POST'])
+@login_required
+def sample_report_submit(batch_id):
+    from services.w785_report_review_service import submit
+    _check_csrf()
+    context,actor=_report_actor()
+    result_id=str(request.form.get('result_id') or '')
+    if not result_id: abort(400)
+    try:
+        ident=submit(current_app.root_path,batch_id,context,actor,result_id,request.form.get('expected'),
+            lambda data:_render_frozen_reports(data,context),request.form.get('setting_token'))
+    except (ValueError,TypeError,KeyError,OSError) as exc:
+        flash(str(exc),'warning')
+        if request.headers.get('X-W785-Submit') == '1':
+            from flask import jsonify
+            return jsonify(ok=False),409
+        return redirect(url_for('w785_calibration_bp.samples_report_detail',batch_id=batch_id),code=303)
+    flash('已送審，整批檢驗紀錄已鎖定。','success')
+    detail_url = url_for('w785_calibration_bp.sample_report_review_detail',submission_id=ident)
+    print_url = url_for('w785_calibration_bp.sample_report_document',submission_id=ident,kind='all')
+    if request.headers.get('X-W785-Submit') == '1':
+        from flask import jsonify
+        return jsonify(ok=True, review_url=detail_url, print_url=print_url)
+    return redirect(detail_url,code=303)
+
+
+@w785_calibration_bp.route('/analysis/w785/samples/<batch_id>/report/print',methods=['GET'],endpoint='samples_report_print')
+@login_required
+def sample_report_legacy_print(batch_id):
+    # The historical draft GET endpoint must never bypass submission.
+    from services.w785_report_review_service import active_id
+    context,actor=_report_actor()
+    ident=active_id(batch_id,context['instrument_id'],actor)
+    if not ident: abort(409,description='請先完成 2-6 列印並送審。')
+    return redirect(url_for('w785_calibration_bp.sample_report_review_detail',submission_id=ident))
+
+
+@w785_calibration_bp.route('/analysis/w785/samples/report/reviews',methods=['GET'])
+@login_required
+def sample_report_reviews():
+    from services.w785_report_review_service import listing
+    context,actor=_report_actor()
+    rows,ready=listing(context['instrument_id'],actor,can_review_analysis())
+    return render_template('methods/w785_report_review.html',instrument=context,rows=rows,ready=ready,
+        submission=None,active_page='analysis_method',nav_cal_id=None,local_minute=_w785_local_minute)
+
+
+def _read_submission(submission_id):
+    from services.w785_report_review_service import read
+    from services.w785_basic_integration import preview_enabled
+    if not preview_enabled(): abort(403)
+    user=get_current_user() or {}
+    actor=str(user.get('user_id') or user.get('employee_id') or '').strip()
+    if not actor: abort(403)
+    # Instrument is bound to the stored, verified submission, never the request.
+    try: row,doc,history=read(submission_id,None,actor,can_review_analysis())
+    except PermissionError: abort(403)
+    except ValueError: abort(409,description='送審定稿不存在或證據待核對。')
+    context={'instrument_id':row['instrument_id']}
+    return context,actor,row,doc,history
+
+
+@w785_calibration_bp.route('/analysis/w785/samples/report/reviews/<submission_id>',methods=['GET'])
+@login_required
+def sample_report_review_detail(submission_id):
+    from services.w785_report_review_service import review_time_evidence, correction_context
+    from flask import make_response
+    context,actor,row,doc,history=_read_submission(submission_id)
+    independent=can_review_analysis() and actor!=row['owner_id']
+    last_decision=next((e for e in reversed(history) if e['action'] in ('APPROVE','REJECT','REOPEN')),None)
+    can_correct=False
+    correction_error=None
+    if row['status']=='REJECTED' and actor==row['owner_id']:
+        try:
+            correction_context(submission_id,actor)
+            can_correct=True
+        except (ValueError,TypeError,KeyError,PermissionError) as exc:
+            correction_error=str(exc)
+    response=make_response(render_template('methods/w785_report_review.html',instrument=context,submission=row,record=doc,events=history,
+        last_decision=last_decision,can_correct=can_correct,correction_error=correction_error,
+        time_evidence=review_time_evidence(doc['evidence']),
+        can_review=independent and row['status']=='UNDER_REVIEW',
+        can_reopen=independent and row['status']=='APPROVED',
+        is_owner=actor==row['owner_id'],csrf_token=_csrf(),local_minute=_w785_local_minute,
+        can_return_w785=(str((session.get('basic_info_form') or {}).get('method_code') or '').upper()=='W785'
+            and str((session.get('basic_info_form') or {}).get('instrument_id') or '')==row['instrument_id']),
+        active_page='analysis_records',nav_cal_id=None))
+    response.headers['Cache-Control']='no-store'
+    return response
+
+
+@w785_calibration_bp.route('/analysis/w785/samples/report/reviews/<submission_id>/correct',methods=['POST'])
+@login_required
+def sample_report_correct(submission_id):
+    from services.w785_report_review_service import correction_context
+    _check_csrf()
+    _,actor,row,_,_=_read_submission(submission_id)
+    if actor!=row['owner_id']: abort(403)
+    try:
+        saved=correction_context(submission_id,actor)
+        calibration=get_calibration(saved['calibration_id'])
+    except (ValueError,TypeError,KeyError,W785Error) as exc:
+        flash('無法進入修正：'+str(exc),'warning')
+        return redirect(url_for('w785_calibration_bp.sample_report_review_detail',submission_id=submission_id),code=303)
+    except PermissionError:
+        abort(403)
+    # Restore only trusted database-derived context. Reuse the same live
+    # method/instrument CSV validation as normal Basic Info entry.
+    previous=session.get('basic_info_form')
+    form=dict(ctrl_year=saved['ctrl_year'],category=saved['category'],
+        exam_name='揮發性有機化合物',method_code='W785',
+        instrument_id=saved['instrument_id'],instrument_model=saved['instrument_model'],
+        analysis_start_date=saved['analysis_start_date'],analysis_end_date=saved['analysis_end_date'],
+        form_date='',selected_exam_no='',wavelength='')
+    session['basic_info_form']=form
+    try:
+        context=selected_context()
+        assert_same_instrument(calibration,context)
+        if (context['instrument_id']!=saved['instrument_id']
+                or context['instrument_model'].strip().casefold()!=saved['instrument_model'].strip().casefold()):
+            abort(409,description='原批次儀器與目前設備設定不符。')
+    except Exception:
+        if previous is None:
+            session.pop('basic_info_form',None)
+        else:
+            session['basic_info_form']=previous
+        raise
+    form['instrument_model']=context['instrument_model']
+    session['basic_info_form']=form
+    session['w785_selected_calibration_id']=saved['calibration_id']
+    session['w785_selected_instrument_id']=context['instrument_id']
+    flash('已恢復原 W785 批次，可進行修正。','success')
+    return redirect(url_for('w785_calibration_bp.samples_calculation_detail',batch_id=saved['batch_id']),code=303)
+
+
+@w785_calibration_bp.route('/analysis/w785/samples/report/reviews/<submission_id>/document/<kind>',methods=['GET'])
+@login_required
+def sample_report_document(submission_id,kind):
+    from flask import make_response
+    context,actor,row,doc,history=_read_submission(submission_id)
+    if row['status'] not in ('UNDER_REVIEW','APPROVED'): abort(409,description='已退回或封存定稿不得補印。')
+    if kind=='single':
+        html=doc['documents']['single'].get(request.args.get('sample_id',''))
+    elif kind in ('all','quality','qaqc','qaqc_all'):
+        html=doc['documents'][kind]
+    else: abort(404)
+    if not html: abort(404)
+    electronic=request.args.get('review')=='1'
+    if electronic:
+        # Presentation only. Persisted HTML and SHA-256 remain untouched.
+        style='<style>.actions{display:none!important}body{max-width:none!important;padding:8px!important} </style>'
+        html=html.replace('</head>',style+'</head>',1)
+    response=make_response(html)
+    response.headers['Cache-Control']='no-store'
+    if electronic:
+        response.headers['Content-Security-Policy']="default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'self'; sandbox"
+    return response
+
+
+@w785_calibration_bp.route('/analysis/w785/samples/report/reviews/<submission_id>/decision',methods=['POST'])
+@login_required
+def sample_report_decision(submission_id):
+    from services.w785_report_review_service import review
+    _check_csrf()
+    if not can_review_analysis(): abort(403)
+    context,actor,row,doc,history=_read_submission(submission_id)
+    if actor==row['owner_id']: abort(403)
+    try:
+        review(submission_id,context['instrument_id'],actor,True,request.form.get('action'),
+               request.form.get('expected'),request.form.get('reason'))
+        flash('審核結果已保存。' if request.form.get('action')=='APPROVE' else '已退回原分析人員修正，舊定稿及審核歷程保留。','success')
+    except (ValueError,TypeError,KeyError) as exc:
+        flash(str(exc),'warning')
+    return redirect(url_for('w785_calibration_bp.sample_report_review_detail',submission_id=submission_id))
 
 
 @w785_calibration_bp.route('/analysis/w785/samples/<batch_id>/qaqc/print', methods=['GET'], defaults={'print_view': True}, endpoint='samples_qaqc_print')
@@ -1100,6 +1325,13 @@ def samples_qaqc_detail(batch_id, print_view=False):
         calibration=get_calibration(batch['calibration_id'])
         assert_same_instrument(calibration,context)
     except W785Error: abort(404)
+    if batch['status'] in ('UNDER_REVIEW','APPROVED') and request.method=='GET':
+        from services.w785_report_review_service import active_id
+        ident=active_id(batch_id,context['instrument_id'],user_id)
+        if not ident: abort(409)
+        if not print_view: return redirect(url_for('w785_calibration_bp.sample_report_review_detail',submission_id=ident))
+        if request.args.get('check')=='1': return {'ok':True},200
+        return redirect(url_for('w785_calibration_bp.sample_report_document',submission_id=ident,kind=('qaqc_all' if request.args.get('scope')=='all' else 'qaqc')))
     histories=list_results(batch_id,owner)
     if owner!=user_id: histories=[h for h in histories if str(h['result_id'])==requested]
     if request.method=='POST':

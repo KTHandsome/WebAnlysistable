@@ -246,6 +246,16 @@ def analysis_records():
     try:
         # Options come from stored formal records, independently of current filters.
         pairs = db.query(AnalysisRecord.method_code, AnalysisRecord.exam_name).distinct().all()
+        from services.w785_report_review_service import common_records, matches_common_record
+        user = get_current_user() or {}
+        actor = str(user.get("user_id") or user.get("employee_id") or "").strip()
+        from sqlalchemy.exc import SQLAlchemyError
+        try:
+            w785_rows, w785_issues = common_records(actor, can_review_analysis())
+        except SQLAlchemyError:
+            current_app.logger.exception("W785 review projection failed")
+            w785_rows, w785_issues = [], ["W785 查詢發生資料庫錯誤"]
+        pairs = list(pairs) + [(r["method_code"], r["exam_name"]) for r in w785_rows]
         method_exam_options = [
             {"value": json.dumps([method, exam], ensure_ascii=False),
              "label": method + "｜" + exam}
@@ -329,9 +339,19 @@ def analysis_records():
             .all()
         )
 
+        # Existing records keep their SQL ordering; merge by UTC creation time.
+        records = list(records) + [r for r in w785_rows
+                                   if matches_common_record(r, search_data, selected_pair)]
+        records.sort(key=lambda r: (r["created_at"] if isinstance(r, dict)
+                                     else r.created_at) or datetime.min, reverse=True)
+        import secrets
+        if w785_rows and can_delete_analysis() and not session.get("w785_archive_csrf"):
+            session["w785_archive_csrf"] = secrets.token_urlsafe(32)
         return render_template(
             "analysis_records.html",
+            w785_archive_csrf=session.get("w785_archive_csrf", ""),
             records=records,
+            w785_issues=w785_issues,
             method_exam_options=method_exam_options,
             selected_method_exam=selected_method_exam,
             search_data=search_data,
@@ -344,6 +364,27 @@ def analysis_records():
 
     finally:
         db.close()
+
+
+@analysis_record_bp.route("/analysis-records/w785/<submission_id>/delete", methods=["POST"])
+@login_required
+def delete_w785_record(submission_id):
+    import secrets
+    from services.w785_report_review_service import archive_batch
+    token = session.get("w785_archive_csrf") or ""
+    if not can_delete_analysis() or not token or not secrets.compare_digest(
+            str(request.form.get("csrf_token") or ""), token):
+        return "無刪除權限或操作憑證已失效。", 403
+    try:
+        archive_batch(submission_id, get_current_user() or {}, can_delete_analysis(),
+            can_review_analysis(), request.form.get("expected"), request.form.get("expected_status"),
+            request.form.get("delete_reason"))
+    except PermissionError:
+        return "無此 W785 紀錄刪除權限。", 403
+    except (ValueError, TypeError, KeyError) as exc:
+        from markupsafe import escape
+        return str(escape(exc)), 409
+    return redirect(url_for("analysis_records"), code=303)
 
 
 @analysis_record_bp.route(

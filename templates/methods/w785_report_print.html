@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<title>{{ report_setting.FORM_TITLE if report_setting is defined else 'W785 檢驗紀錄表' }}</title>
+{% if not error_message %}<style>
+@page {size:A4 landscape;margin:14mm 7mm 20mm;
+ @top-left {content:{{ header_css.company|safe }};font:8pt 'Microsoft JhengHei','Noto Sans CJK TC',sans-serif;vertical-align:top;padding-top:2mm;border-bottom:.25pt solid #999;}
+ @top-right {content:{{ header_css.document|safe }} "\A" {{ header_css.issue|safe }};white-space:pre;text-align:right;font:8pt 'Microsoft JhengHei','Noto Sans CJK TC',sans-serif;vertical-align:top;padding-top:2mm;border-bottom:.25pt solid #999;}
+ @bottom-left {content:"審核：";width:33.333%;text-align:left;font:10pt 'Microsoft JhengHei','Noto Sans CJK TC',sans-serif;line-height:4.6mm;vertical-align:top;padding-top:1.2mm;padding-left:5mm;}
+ @bottom-center {content:"驗算：　　　　　　" "\A\A" counter(page) "/" counter(pages);width:33.334%;text-align:center;white-space:pre;font:10pt 'Microsoft JhengHei','Noto Sans CJK TC',sans-serif;line-height:4.6mm;vertical-align:top;padding-top:1.2mm;}
+ @bottom-right {content:"檢驗員：";width:33.333%;text-align:left;font:10pt 'Microsoft JhengHei','Noto Sans CJK TC',sans-serif;line-height:4.6mm;vertical-align:top;padding-top:1.2mm;padding-left:5mm;}}
+*{box-sizing:border-box}
+body{font-family:'Microsoft JhengHei','Noto Sans CJK TC',sans-serif;color:#000;margin:10px auto;max-width:283mm;padding:0 8px;font-size:9pt;line-height:1.25}
+.actions{margin:8px 0}.doc{display:flex;justify-content:space-between;align-items:flex-start;font-size:8pt;border-bottom:.25pt solid #999}.doc span:last-child{text-align:right}
+.record{margin:0 0 6mm}.record+.record{break-before:page;page-break-before:always}
+.record-table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:8.5pt;font-variant-numeric:tabular-nums}
+.record-table th,.record-table td{border:.45pt solid #555;text-align:center;vertical-align:middle;line-height:1.15;padding:.55mm .55mm;color:#000;overflow-wrap:anywhere}
+.record-table th{font-weight:600;background:white}.record-table td.name,.record-table td.remark{text-align:left}
+.record-table td.number{white-space:nowrap;overflow-wrap:normal}
+.record-table .record-meta{border:0;padding:0 0 1.2mm;text-align:left;font-weight:400;line-height:1.35;font-size:9pt}
+.record-title{font-weight:700;font-size:15pt;text-align:center;margin:.5mm 0 1mm}
+.draft{font-weight:700}.record-meta p{margin:.3mm 0}
+thead{display:table-header-group}tr{break-inside:avoid;page-break-inside:avoid}
+@media screen{.record+.record{border-top:1px solid #999;padding-top:3mm}}
+@media print{body{margin:0;max-width:none;padding:0}.actions,.doc{display:none!important}.record{margin:0}.record+.record{padding:0}}
+</style>{% endif %}
+</head><body>
+{% if error_message %}
+<h2>檢驗紀錄表無法列印</h2><p>{{ error_message }}</p><a href="{{ url_for('w785_calibration_bp.samples_report_detail',batch_id=batch.batch_id) }}">返回 2-6</a>
+{% else %}
+{% import 'methods/w785_sample_record_cells.html' as rec %}
+{% macro num(v, digits=3) %}{{ ('%.*f'|format(digits,v)) if v is not none else '—' }}{% endmacro %}
+<div class="actions"><button type="button" onclick="window.print()">列印／另存 PDF</button> <button type="button" onclick="window.close()">關閉預覽</button>　新版 Edge／Chrome；關閉瀏覽器內建頁首及頁尾。</div>
+<div class="doc"><span>{{ report_setting.COMPANY_NAME }}</span><span>{{ report_setting.DOC_NO }}　版次：{{ report_setting.REVISION }}<br>發行日期：{{ report_setting.ISSUE_DATE }}</span></div>
+{% for sample in samples %}
+<section class="record">
+<table class="record-table">
+<colgroup>{% for w in [17,5,7,9,7,5,9,6,9,12,14] %}<col style="width:{{ w }}%">{% endfor %}</colgroup>
+<thead>
+<tr><th colspan="11" class="record-meta">
+<div class="record-title">{{ report_setting.FORM_TITLE }}</div>
+<p class="draft">{% if submitted_record %}送審定稿－非正式放行{% else %}試算草稿－尚未核定，非正式檢驗紀錄{% endif %}</p>
+<p>樣品編號：{{ sample.sample_id }}　｜　批次：{{ batch.batch_label }}／{{ sample.subgroup }}　｜　分析日期：{{ sample.start[:10] }}{% if sample.end[:10] != sample.start[:10] %} ～ {{ sample.end[:10] }}{% endif %}</p>
+<p>設備：{{ instrument.instrument_id }}｜{{ instrument.instrument_model }}　｜　檢量線：{{ calibration_label }}{% if is_concentration is not none %}　｜　內標濃度：{{ is_concentration }} µg/L{% endif %}</p>
+</th></tr>
+<tr><th rowspan="2">化合物</th><th rowspan="2">稀釋<br>倍數 D</th><th colspan="2">內標準品 IS</th><th colspan="3">待測化合物</th><th rowspan="2">RF</th><th rowspan="2">測定液濃度<br>Cs (µg/L)</th><th rowspan="2">樣品濃度<br>(mg/L)</th><th rowspan="2">備註</th></tr>
+<tr><th>R.T.<br>(min)</th><th>感應值 Ais</th><th>R.T.<br>(min)</th><th>RRT</th><th>感應值 As</th></tr>
+</thead>
+<tbody>{% for r in sample.rows %}
+<tr><td class="name">{{ r.name }}</td>
+{% if r.target is defined %}
+<td>{{ '%g'|format(r.factor) if r.factor is not none else '待核對' }}</td>
+<td>{{ r.parent.record_rt|default('—',true) }}</td><td class="number">{{ num(r.is_area,0) }}</td>
+<td>{{ r.target.record_rt|default('—',true) }}</td><td>{{ r.rrt or '—' }}</td><td class="number">{{ num(r.as_area,0) }}</td>
+<td>{{ num(r.rf) }}</td><td>{{ num(r.solution,6) }}</td>
+<td>{{ rec.concentration(r.file,r.target)|trim }}</td>
+<td class="remark">{% if r.rt_confirmed %}{% if r.target.concentration_class == 'BELOW_MDL' %}{{ rec.remark(r.file,r.target)|trim }}；定性已確認{% else %}原始 R.T. 超限；定性已確認{% endif %}{% else %}{{ rec.remark(r.file,r.target)|trim }}{% endif %}{% if r.problems %}<div>{{ r.problems|join('；') }}</div>{% endif %}{% if not r.required %}<div>額外加選</div>{% endif %}</td>
+{% else %}<td colspan="9">—</td><td class="remark">{{ r.state }}{% if r.reason %}：{{ r.reason }}{% endif %}</td>{% endif %}
+</tr>{% endfor %}</tbody></table>
+</section>
+{% endfor %}
+{% endif %}
+</body></html>

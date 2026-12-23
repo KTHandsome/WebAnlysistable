@@ -57,8 +57,9 @@ def _control_key(value):
     # Do not alter calibration / peak-key semantics.
     return ''.join(str(value or '').strip().casefold().split())
 
-def _snapshot(calibration_id, snapshot_id):
-    db = SessionLocal()
+def _snapshot(calibration_id, snapshot_id, db=None):
+    own_db = db is None
+    db = SessionLocal() if own_db else db
     try:
         row = db.execute(select(calculation_table).where(
             calculation_table.c.CALIBRATION_ID == calibration_id,
@@ -76,7 +77,7 @@ def _snapshot(calibration_id, snapshot_id):
             snapshot['_source_approval_scope']=read_scope_in_session(db,calibration_id,snapshot_id,row['INPUT_SHA256'],snapshot)
         return snapshot
     finally:
-        db.close()
+        if own_db: db.close()
 
 def list_calibration_snapshots(calibration_id):
     db = SessionLocal()
@@ -395,8 +396,9 @@ def save_result(batch_id, calibration_snapshot_id, result, actor):
     return ident, True
 
 
-def list_results(batch_id, actor):
-    db = SessionLocal()
+def list_results(batch_id, actor, db=None):
+    own_db = db is None
+    db = SessionLocal() if own_db else db
     try:
         rows = db.execute(select(result_table).where(
             result_table.c.BATCH_ID == batch_id,
@@ -414,4 +416,4 @@ def list_results(batch_id, actor):
                             'result': result})
         return outputs
     finally:
-        db.close()
+        if own_db: db.close()

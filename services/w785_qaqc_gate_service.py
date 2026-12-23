@@ -456,15 +456,15 @@ def _evaluate_gate(batch, result, source, calibration, view, scoped_names=None, 
         # If the aggregate is worse than the detailed evidence, retain its unexplained blocker.
         if aggregate_state==FAIL and detail_state!=FAIL or aggregate_state==PENDING and detail_state in (PASS,NA,TECH):
             issues.extend(x for x in agg if x['state'] in (FAIL,PENDING))
-        output.append(dict(name=key,state=state,count=len(items),issues=issues,outside=[x for x in items if x.get('informational')]))
+        output.append(dict(name=key,state=state,count=len(items),issues=issues,outside=[x for x in items if x.get('informational')],
+                           detail_items=items,aggregate_items=agg))
     hidden={'快照及歸屬','檢量線核定範圍','BFB','IS／SS 及 R.T.'}
     prerequisites=[x for x in output if x['name'] in hidden]
     visible=[x for x in output if x['name'] not in hidden]
     state=gate_state(x['state'] for x in output)
-    # Technical approval closes the review task, but does not establish method compliance.
-    # Until a separately authorized disposition policy is implemented, never say ready
-    # when low-level exceptions exist, even if all other scientific checks pass.
-    if state==TECH: state=PENDING
+    # Preserve the actual aggregate TECH status. Confirmed low-level exceptions
+    # qualify for report submission, not unreviewed formal release. Keep the
+    # separate strict ready flag unchanged; the report service checks every section.
     return dict(state=state,ready=state==PASS and not active_tech,sections=visible,
         prerequisites=prerequisites,prerequisite_state=gate_state(x['state'] for x in prerequisites),
         monitor_excluded=monitor_excluded,monitor_blockers=monitor_blockers,monitor_all_state=gate_state(monitor_all),

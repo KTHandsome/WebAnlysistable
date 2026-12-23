@@ -141,6 +141,9 @@
         儲存正式分析紀錄（{{ records | length }} 筆）
     </h2>
 
+    {% if w785_issues %}
+    <p style="color:#a43139">有 {{ w785_issues|length }} 筆 W785 定稿證據待核對，請洽管理人員。{% for ident in w785_issues %}<br>{{ ident }}{% endfor %}</p>
+    {% endif %}
     {% if records %}
 
     <div
@@ -302,7 +305,7 @@
                     </td>
 
                     <td style="padding: 10px; border-bottom: 1px solid #edf0f3;">
-                        {{ record.exam_name }}
+                        {{ record.exam_name }}{% if record.is_w785_submission %}<br><small>{{ record.batch_label }}</small>{% endif %}
                     </td>
 
                     <td style="padding: 10px; border-bottom: 1px solid #edf0f3;">
@@ -349,6 +352,21 @@
                         "
                     >
 
+                    {% if record.is_w785_submission %}
+                    <a href="{{ url_for('w785_calibration_bp.sample_report_review_detail', submission_id=record.submission_id) }}"
+                       class="eacs-button eacs-button-secondary">查看</a>
+                    {% if can_delete_analysis and record.can_archive %}
+                    <form method="post" action="{{ url_for('analysis_record_bp.delete_w785_record', submission_id=record.submission_id) }}"
+                          style="display:inline-block;margin-left:6px;"
+                          onsubmit="const reason=prompt('請輸入 W785 整批封存原因：'); if (!reason || !reason.trim() || reason.trim().length > 500) return false; this.querySelector('[name=delete_reason]').value=reason.trim(); return confirm('確定刪除此 W785 分析紀錄並整批封存？封存後不可修改、重新送審或補印。');">
+                        <input type="hidden" name="csrf_token" value="{{ w785_archive_csrf }}">
+                        <input type="hidden" name="expected" value="{{ record.payload_sha256 }}">
+                        <input type="hidden" name="expected_status" value="{{ record.status }}">
+                        <input type="hidden" name="delete_reason" value="">
+                        <button type="submit" class="eacs-button" style="background-color:#c62828;color:white;">刪除</button>
+                    </form>
+                    {% endif %}
+                    {% else %}
                        <a
                          href="{{ url_for(
                             'analysis_record_detail',
@@ -412,6 +430,7 @@
 
 </form>
 
+                    {% endif %}
                     {% endif %}
 
                    </td>

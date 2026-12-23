@@ -38,7 +38,7 @@
 {% if view.gate.scope_valid and r.compound not in view.gate.scope_names %}{% set warning_counts.outside=warning_counts.outside+1 %}{% else %}{% set warning_counts.scoped=warning_counts.scoped+1 %}{% endif %}
 {% endfor %}{% endfor %}
 {% endfor %}
-{% set tech_only=namespace(value=view.gate.state=='待確認' and view.gate.tech_count>0 and view.gate.prerequisite_state in ['符合','不適用','已確認'],confirmed=false) %}
+{% set tech_only=namespace(value=view.gate.state=='已確認' and view.gate.tech_count>0 and view.gate.prerequisite_state in ['符合','不適用','已確認'],confirmed=false) %}
 {% for g in view.gate.sections %}{% if g.state not in ['符合','已確認','不適用'] or g.issues %}{% set tech_only.value=false %}{% endif %}{% if g.state=='已確認' %}{% set tech_only.confirmed=true %}{% endif %}{% endfor %}
 <section class="qac"><h2>QA/QC 管制符合性總覽</h2>
 {% if view.gate.selection_ok %}<p><strong>出具範圍：{{ view.report_selection.label }}（{{ view.report_selection.required|length }} 項）</strong>{% if view.gate.scope_names|length > view.report_selection.required|length %}｜QA/QC 查核 {{ view.gate.scope_names|length }} 項（含額外加選 {{ view.gate.scope_names|length - view.report_selection.required|length }} 項）{% endif %}｜查核結果：{{ state(view.gate.state) }}{% if view.gate.scope_valid %} <button type="button" id="qaqc-scope-toggle" aria-expanded="false">顯示範圍外測項</button>{% endif %}</p>
@@ -46,7 +46,7 @@
 {% if view.gate.prerequisite_state not in ['符合','不適用'] %}<p class="qaw">請核對檢量線核定、2-3 樣品計算及 2-4 品質確認。{% if not rt_review_only %} <a href="{{ url_for('w785_calibration_bp.samples_quality_detail',batch_id=batch.batch_id,result_id=history.result_id) }}">返回品質確認</a>{% else %} 請由批次建立者處理前置作業。{% endif %}</p>{% endif %}
 {% if view.gate.monitor_blockers|default([]) %}<p class="qaw">2-4 IS／SS：{{ view.gate.monitor_blockers|length }} 份量測待處理。</p><details><summary>檢視 IS／SS 待處理量測</summary>{% for m in view.gate.monitor_blockers %}<p>{{ m.sample }}｜{{ m.usage }}｜{{ state(m.state) }}｜{{ m['items']|join('、') }}</p>{% endfor %}</details>{% endif %}
 {% if view.gate.monitor_excluded|default([]) %}<details><summary>2-4 IS／SS：{{ view.gate.monitor_excluded|length }} 份未採用異常量測（原始判定保留）</summary>{% for m in view.gate.monitor_excluded %}<p>{{ m.sample }}｜{{ state(m.state) }}｜{{ m['items']|join('、') }}</p>{% endfor %}</details>{% endif %}
-{% if view.gate.tech_count %}<p class="qaw"><a href="#rt-technical">2-5A 樣品 R.T. 確認</a>：{{ view.gate.tech_count }} 項低濃度 R.T. 技術確認已完成；{% if tech_only.value and tech_only.confirmed %}表列查核無其他待處理事項，仍待正式放行處置。{% else %}原始 R.T. 不符合仍保留，正式出具須依核准的處置程序。{% endif %}</p>{% endif %}
+{% if view.gate.tech_count %}<p class="qaw"><a href="#rt-technical">2-5A 樣品 R.T. 確認</a>：{{ view.gate.tech_count }} 項低濃度 R.T. 技術確認已完成；{% if tech_only.value and tech_only.confirmed %}表列查核無其他待處理事項；其餘送審條件符合時，可列印並送審。{% else %}原始 R.T. 不符合仍保留，正式出具須依核准的處置程序。{% endif %}</p>{% endif %}
 {% if warning_counts.scoped %}<p class="qaw"><a href="#qaqc-batch">2-5D 批次管制查核</a>：有 {{ warning_counts.scoped }} 筆品管結果超出警告限值，請確認。</p>{% endif %}
 {% if warning_counts.outside %}<p class="qaw qa-extra-total"><a href="#qaqc-batch">2-5D 批次管制查核</a>：範圍外測項有 {{ warning_counts.outside }} 筆品管結果超出警告限值，請確認。</p>{% endif %}
 <div class="qasc"><table class="qat"><thead><tr><th>查核項目</th><th>總判定</th><th>查核筆數</th><th>待處理</th></tr></thead><tbody>

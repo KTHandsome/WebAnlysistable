@@ -125,7 +125,7 @@
              {% endif %}
               {% for subgroup in history.sequence_view.groups %}
               <section class="w785s-card" style="margin-top:12px">
-                <h3>{{ subgroup.name }}{% if subgroup.sample_count is not none %}｜正式樣品 {{ subgroup.sample_count }} / 10{% endif %}｜原始量測 {{ subgroup.files|length }} 份<span class="w785-batch-detail-hint">點擊樣品查看明細{% if not history_read_only and not history.record_error %}及列印{% endif %}</span></h3>
+                <h3>{{ subgroup.name }}{% if subgroup.sample_count is not none %}｜正式樣品 {{ subgroup.sample_count }} / 10{% endif %}｜原始量測 {{ subgroup.files|length }} 份<span class="w785-batch-detail-hint">點擊樣品查看明細</span></h3>
                 {% if subgroup.start is defined %}<p class="w785s-small">分析起迄：{{ subgroup.start }} ～ {{ subgroup.end }}（儀器當地時間）</p>{% endif %}
                 {% for ref in subgroup.shared %}<p class="w785s-small">共用 CCV：{{ ref.file.source_sample_id }}（{{ ref.file.filename }}）｜結果請查 {{ ref.owner }}，不重複計算或保存選擇。</p>{% endfor %}
               <div class="w785s-file-list">
@@ -141,7 +141,7 @@
                 </summary>
                 <div class="w785s-file-body">
                   {% if file.role == 'BFB' %}<p class="w785s-note">獨立 BFB：保留原始量測，不進行定量、出具選擇或一般檢驗紀錄列印。請至 2-4 確認 BFB。</p>{% else %}
-                  {% if history.record_error %}<p class="w785s-note">{{ history.record_error }}（RF／列印待核對）</p>{% elif not history_read_only %}<button type="button" class="w785s-trial-tool w785-record-print" data-url="{{ url_for('w785_calibration_bp.sample_record_print',batch_id=batch.batch_id,result_id=history.result_id,file_id=file.file_id,sha=history.input_sha256) }}">PDF 預覽／列印</button><span class="w785s-small w785-record-error" role="status"></span>{% endif %}
+                  {% if history.record_error %}<p class="w785s-note">{{ history.record_error }}（RF／列印待核對）</p>{% elif not history_read_only %}<a href="{{ url_for('w785_calibration_bp.samples_report_detail',batch_id=batch.batch_id) }}">至 2-6 檢驗紀錄表出具</a>{% endif %}
                   <p class="w785s-small">R.T. 顯示原始秒值換算三位小數；既有判定仍依原試算快照。</p>
                   {% if file.role in ['CCV','CCC'] %}<p class="w785s-small">{{ file.role }} 單點查核：使用本檢量線快照與方法設定的 CCV 目標濃度，容許相對誤差 ±{{ file.check_error_limit_pct|default(25, true) }}%。分析前後及每 12 小時的涵蓋性尚未判定。</p>{% endif %}
                   {% if file.role in ['BK','ICBK','CCBK'] %}<p class="w785s-small">空白依年度管制資料（Phyon_Control_年度.csv）的化合物 MDL × 方法設定倍率逐項比較；未建立英中／檢項對照或 MDL 缺漏者顯示待核對，未檢出（Area=0）只作 BK 暫符合試判，不視為定量零；正式品管仍需審核原始訊號、方法判定及 CCV 涵蓋。</p>{% endif %}

@@ -212,14 +212,16 @@ def _project(cands, chains, latest, owner, actor, reviewer):
     return dict(items=result,approved=approved,audit=audit,latest=latest,ready=True)
 
 
-def projection(batch,result,source,calibration,view,history,directory,actor,reviewer):
-    db=SessionLocal()
+def projection(batch,result,source,calibration,view,history,directory,actor,reviewer, db=None):
+    own_db = db is None
+    db=SessionLocal() if own_db else db
     try:
         if not schema_ready(db): return dict(items={},approved=set(),audit=[],latest=False,ready=False)
         ident=str(history['result_id']); owner=str(batch['created_by'])
         cands=candidates(batch,result,source,calibration,view,ident,history['input_sha256'],directory)
         return _project(cands,_events(db,ident),_latest(db,batch['batch_id'],ident,owner),owner,actor,reviewer)
-    finally: db.close()
+    finally:
+        if own_db: db.close()
 
 
 def review_owner(batch_id, result_id, instrument_id):

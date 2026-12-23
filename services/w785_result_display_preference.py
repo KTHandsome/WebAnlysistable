@@ -37,10 +37,11 @@ def ensure_schema():
         db.close()
 
 
-def get_preferences(result_ids, actor):
+def get_preferences(result_ids, actor, db=None):
     if not result_ids:
         return {}
-    db = SessionLocal()
+    own_db = db is None
+    db = SessionLocal() if own_db else db
     try:
         from services.w785_transaction import missing_tables
         if missing_tables(db, preferences):
@@ -50,7 +51,7 @@ def get_preferences(result_ids, actor):
             preferences.c.ACTOR == actor))).mappings().all()
         return {(r['RESULT_ID'], r['FILE_ID']): r['ND_DILUTE_MDL'] == '1' for r in rows}
     finally:
-        db.close()
+        if own_db: db.close()
 
 
 def save_preference(result_id, file_id, actor, enable):

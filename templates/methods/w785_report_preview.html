@@ -1,0 +1,126 @@
+{% extends "base.html" %}
+{% block title %}W785｜檢驗紀錄表出具{% endblock %}
+{% block content %}
+{% import 'methods/w785_sample_record_cells.html' as rec %}
+<style>
+.w785-report{font-family:Microsoft JhengHei,sans-serif;color:#263848;max-width:1900px;margin:auto}
+.w785-report-layout{display:grid;grid-template-columns:176px minmax(0,1fr);gap:12px}
+.w785-report-card{min-width:0;background:#fff;border:1px solid #dce2e8;border-radius:10px;padding:14px;margin-bottom:12px}
+.w785-report h2{font-size:20px;margin:0 0 8px}.w785-report h3{font-size:17px;margin:0}.w785-report p{margin:6px 0;line-height:1.5}
+.w785-report-scroll{overflow-x:auto}.w785-report-table{width:100%;border-collapse:collapse;font-size:13px;line-height:1.35;font-variant-numeric:tabular-nums}
+.w785-report-table th,.w785-report-table td{border:1px solid #dce2e8;padding:7px 6px;text-align:center;vertical-align:middle}
+.w785-report-table th{background:#eef5f6;color:#294c59;font-weight:600}.w785-report-table td{white-space:nowrap}
+.w785-report-table td.r-name,.w785-report-table td.r-remark{white-space:normal;text-align:left;min-width:105px}
+.w785-report-table.r-detail{min-width:1100px}
+.w785-report-warning{color:#95601c;font-weight:600}.w785-report-bad{color:#a43139;font-weight:600}.w785-report-muted{color:#647780;font-size:13px}
+.w785-report-status{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+.w785-report details>summary{cursor:pointer;color:#235669;font-weight:600;padding:4px 0;line-height:1.6}
+.w785-report details>summary small{font-weight:400;color:#526971;margin-left:12px}
+.w785-report-links{display:flex;flex-wrap:wrap;gap:10px;margin-top:8px}
+@media(min-width:1100px){.w785-report{width:calc(100vw - 230px);margin-left:50%;transform:translateX(-50%)}}
+@media(max-width:900px){.w785-report-layout{grid-template-columns:1fr}}
+</style>
+{% macro num(v, digits=3) %}{{ ('%.*f'|format(digits,v)) if v is not none else '—' }}{% endmacro %}
+{% macro state(v) %}<span class="{{ 'w785-report-bad' if v=='不符合' else 'w785-report-warning' if v not in ['符合','已確認'] else '' }}">{{ v or '待核對' }}</span>{% endmacro %}
+<div class="w785-report">
+<h1>W785｜2-6 檢驗紀錄表出具</h1>
+<div class="w785-report-layout">
+{% set nav_page='report' %}{% include 'methods/w785_navigation.html' %}
+<main style="min-width:0">
+<section class="w785-report-card">
+<p>設備：{{ instrument.instrument_id }}｜{{ instrument.instrument_model }}</p><p><a href="{{ url_for('w785_calibration_bp.sample_report_reviews') }}">送審及審核紀錄</a></p>
+<p class="w785-report-warning">2-4、2-5 必要查核完成後，整批列印並送審；送審即鎖定，不可直接修改或傳輸 LIMS。</p>
+</section>
+{% if not batch %}
+<section class="w785-report-card"><h2>選擇樣品批次</h2><div class="w785-report-scroll">
+<table class="w785-report-table"><thead><tr><th>批次</th><th>分析起迄</th><th>正式樣品</th><th>操作</th></tr></thead><tbody>
+{% for b in batches %}<tr><td>{{ b.batch_label }}</td><td>{{ b.sequence_start }} ～ {{ b.sequence_end }}</td><td>{{ b.sample_count }}</td><td><a href="{{ url_for('w785_calibration_bp.samples_report_detail',batch_id=b.batch_id) }}">檢驗紀錄預覽</a></td></tr>{% else %}<tr><td colspan="4">尚無樣品批次</td></tr>{% endfor %}
+</tbody></table></div></section>
+{% else %}
+<section class="w785-report-card"><h2>{{ batch.batch_label }}</h2>
+<p>檢量線：{{ calibration_label }}</p>
+{% if view and view.gate is defined %}
+{% if view.report_selection %}<p>出具範圍：{{ view.report_selection.label }}（{{ view.report_selection.required|length }} 項）</p>{% endif %}
+<div class="w785-report-status"><span>前置查核：{{ state(view.gate.prerequisite_state) }}</span><span>QA/QC 查核：{{ state(view.gate.state) }}</span>{% if view.gate.tech_count %}<span>低濃度技術確認已完成 {{ view.gate.tech_count }} 項。{% if not blockers %}可列印並送審，原始 R.T. 判定保留。{% else %}仍須完成下列待處理事項。{% endif %}</span>{% endif %}</div>
+{% endif %}
+{% if error %}<p class="w785-report-bad">{{ error }}</p>{% elif not history %}<p class="w785-report-warning">尚未建立樣品計算紀錄，請先完成 2-3。</p>{% endif %}
+<div class="w785-report-links"><a href="{{ url_for('w785_calibration_bp.samples_report_index') }}">返回批次清單</a><a href="{{ url_for('w785_calibration_bp.samples_calculation_detail',batch_id=batch.batch_id) }}">返回 2-3 樣品計算</a><a href="{{ url_for('w785_calibration_bp.samples_qaqc_detail',batch_id=batch.batch_id) }}">查看 2-5 QA/QC 確認</a><a href="{{ url_for('w785_calibration_bp.samples_quality_detail',batch_id=batch.batch_id) }}">查看 2-4 IS／SS 確認</a></div>
+{% if blockers %}<p class="w785-report-bad">尚不可列印送審：{{ blockers|join('；') }}</p>{% endif %}
+{% if samples and print_token and setting_token and not error and not blockers %}
+<form method="post" action="{{ url_for('w785_calibration_bp.sample_report_submit',batch_id=batch.batch_id) }}" id="w785-submit-form" onsubmit="return confirm('即將送審並鎖定整個批次，確認繼續？');">
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="result_id" value="{{ history.result_id }}"><input type="hidden" name="expected" value="{{ print_token }}"><input type="hidden" name="setting_token" value="{{ setting_token }}">
+<button class="eacs-button eacs-button-primary" type="submit">全部樣品列印並送審（{{ samples|length }} 個）</button>
+<span class="w785-report-muted">整批依序列印；送審後可由審核紀錄補印。</span>
+</form>
+<script>
+(function () {
+    const form = document.getElementById('w785-submit-form');
+    if (!form || !window.fetch || !window.FormData) return;
+    let busy = false;
+    form.addEventListener('submit', async function (event) {
+        if (event.defaultPrevented) return;
+        event.preventDefault();
+        if (busy) return;
+        busy = true;
+        const button = form.querySelector('button[type="submit"]');
+        button.disabled = true;
+        button.style.opacity = '.5';
+        button.textContent = '送審處理中…';
+        let popup = null;
+        try {
+            popup = window.open('about:blank', '_blank');
+            if (popup) popup.opener = null;
+        } catch (_) {}
+        try {
+            const response = await fetch(form.action, {
+                method: 'POST', body: new FormData(form),
+                credentials: 'same-origin', headers: {'X-W785-Submit': '1'},
+                cache: 'no-store'
+            });
+            const data = await response.json();
+            if (response.ok && data.ok === true) {
+                button.textContent = '已送審（鎖定）';
+                if (popup && !popup.closed) popup.location.replace(data.print_url);
+                window.location.replace(data.review_url);
+                return;
+            }
+        } catch (_) {}
+        if (popup && !popup.closed) popup.close();
+        // On ambiguous network outcome, re-read DB state; never auto-submit.
+        window.location.reload();
+    });
+    window.addEventListener('pageshow', function (event) {
+        if (event.persisted) window.location.reload();
+    });
+})();
+</script>{% elif samples %}<button type="button" disabled class="eacs-button eacs-button-secondary">列印並送審</button>{% endif %}
+</section>
+{% for sample in samples %}
+<section class="w785-report-card">
+<details{% if loop.first %} open{% endif %}>
+<summary>{{ sample.subgroup }}｜{{ sample.sample_id }}<small>必要測項 {{ sample.unique }} / {{ sample.required_count }}｜額外加選 {{ sample.extra }}｜{{ sample.measurement_count }} 份量測{% if sample.row_issues %}｜<span class="w785-report-warning">{{ sample.row_issues }} 項待核對</span>{% endif %}</small></summary>
+<div class="w785-report-status"><p class="w785-report-muted">分析日期：{{ sample.start[:10] }}{% if sample.end[:10] != sample.start[:10] %} ～ {{ sample.end[:10] }}{% endif %}</p>
+</div>
+<div class="w785-report-scroll">
+<table class="w785-report-table r-detail">
+<thead><tr><th rowspan="2">序號</th><th rowspan="2">化合物</th><th rowspan="2">EXAMNO</th><th rowspan="2">稀釋<br>倍數 D</th><th colspan="2">內標準品 IS</th><th colspan="3">待測化合物</th><th rowspan="2">RF</th><th rowspan="2">測定液濃度<br>Cs (µg/L)</th><th rowspan="2">樣品濃度<br>(mg/L)</th><th rowspan="2">備註</th></tr>
+<tr><th>R.T.<br>(min)</th><th>感應值 Ais</th><th>R.T.<br>(min)</th><th>RRT</th><th>感應值 As</th></tr></thead>
+<tbody>{% for r in sample.rows %}
+<tr><td>{{ '%02d'|format(r.number) }}</td><td class="r-name">{{ r.name }}</td>
+{% if r.target is defined %}
+<td>{{ r.examno or '待對照' }}</td>
+<td>{{ '%g'|format(r.factor) if r.factor is not none else '待核對' }}</td>
+<td>{{ r.parent.record_rt|default('—',true) }}</td><td>{{ num(r.is_area,0) }}</td>
+<td>{{ r.target.record_rt|default('—',true) }}</td><td>{{ r.rrt or '—' }}</td><td>{{ num(r.as_area,0) }}</td>
+<td>{{ num(r.rf) }}</td><td>{{ num(r.solution,6) }}</td>
+<td>{{ rec.concentration(r.file,r.target)|trim }}</td>
+<td class="r-remark">{% if r.rt_confirmed %}{% if r.target.concentration_class == 'BELOW_MDL' %}{{ rec.remark(r.file,r.target)|trim }}；定性已確認{% else %}原始 R.T. 超限；定性已確認{% endif %}{% else %}{{ rec.remark(r.file,r.target)|trim }}{% endif %}
+{% if r.problems %}<div class="w785-report-warning">{{ r.problems|join('；') }}</div>{% endif %}{% if not r.required %}<div class="w785-report-muted">額外加選</div>{% endif %}</td>
+{% else %}<td>—</td><td colspan="9">—</td><td class="r-remark w785-report-bad">{{ r.state }}{% if r.reason %}：{{ r.reason }}{% endif %}</td>{% endif %}
+</tr>{% endfor %}
+</tbody></table>
+</div></details></section>
+{% else %}{% if history and not error %}<section class="w785-report-card">目前沒有可預覽的正式樣品。</section>{% endif %}{% endfor %}
+{% endif %}
+</main></div></div>
+{% endblock %}
